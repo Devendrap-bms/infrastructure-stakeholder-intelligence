@@ -23,7 +23,7 @@ Research complete for 15+ publicly available datasets across 8 categories. Criti
 | **D03** | **Naamapadam** | AI4Bharat | te, kn, +13 Indic | te: 507,741 train / 2,700 val / 847 test; kn: 471,763 train / 2,381 val / 1,019 test | NER: PER, LOC, ORG (BIO); DATE present but not used | **PENDING VERIFICATION** (HF metadata: CC0 vs dataset script: CC-BY-NC-4.0) | **P1** | ✅ Downloaded & Inspected (HuggingFace: `ai4bharat/naamapadam`) |
 | **D04** | **IL-NER** | LTRC / IIIT Hyderabad, CDAC Noida, IIIT Bhubaneswar | hi, ur, or, te | Not yet downloaded | NER: PER, LOC, ORG, MISC | CC-BY-4.0 | **P2** | ⏳ Researched (HuggingFace: `cfilt/il-ner`) |
 | **D05** | **IndicNER** | AI4Bharat / Microsoft | en, as, bn, gu, hi, kn, ml, mr, or, pa, ta, te | **Identical to Naamapadam for te/kn** (verified byte-for-byte) | NER: PER, LOC, ORG (BIO) | CC-BY-4.0 | **P2** | ⚠️ Duplicate — **Not additional data** (HuggingFace: `ai4bharat/indicner`) |
-| **D06** | **WikiAnn / PAN-X** | Rahimi et al. | 282 langs incl. en, te, kn | te: 1,000 per split; kn: 100 per split | NER: PER, LOC, ORG | **PENDING VERIFICATION** (HF metadata: MIT) | **P2** | ✅ Downloaded & Inspected (HuggingFace: `wikiann`) |
+| **D06** | **WikiAnn (PAN-X)** | Rahimi et al. (PAN-X) / HF `wikiann` | 282 langs incl. en, te, kn | te: 1,000 per split; kn: 100 per split | NER: PER, LOC, ORG | **PENDING VERIFICATION** (HF `wikiann` card: unknown; PAN-X source repo: Apache-2.0) | **P2** | ✅ Downloaded & Inspected (HuggingFace: `wikiann`) |
 | **D07** | **BBMP Grievances** | BBMP Open Data | kn, en | **Not downloaded** — API inaccessible; portal references only | Civic categories, status, ward, date | **Unverified** | **P1** | ❌ **Not acquired** (data.bengaluru.gov.in) |
 | **D08** | **GHMC Grievances** | GHMC Open Data | te, en | **Not downloaded** — API inaccessible; portal references only | Civic categories, status, zone, date | **Unverified** | **P1** | ❌ **Not acquired** (data.ghmc.gov.in) |
 | **D09** | **CPGRAMS** | DARPG, Govt of India | en, hi, +12 regional | Not downloaded | Ministry, category, status | Govt Open Data | **P2** | ⏳ Researched (pgportal.gov.in) |
@@ -82,7 +82,7 @@ Research complete for 15+ publicly available datasets across 8 categories. Criti
 | **Naamapadam** | HF metadata: CC0 | Dataset script (`loading_script.py`): CC-BY-NC-4.0 | **PENDING COORDINATOR VERIFICATION** — Exact downloaded release terms must be reconciled |
 | **Bhasha-Abhijnaanam** | Previously: Apache-2.0 | HF dataset card: CC0 for manually collected data, with qualifications concerning underlying source material | **CC0 with qualifications** — Not Apache-2.0 |
 | **Dakshina** | Previously: Apache-2.0 | Google Research dataset README: CC BY-SA 4.0 | **CC BY-SA 4.0** — Requires attribution + ShareAlike |
-| **WikiAnn / PAN-X** | MIT (HF metadata) | Not verified against exact downloaded release | **PENDING VERIFICATION** |
+| **WikiAnn (PAN-X)** | HF `wikiann` card: unknown; PAN-X source: Apache-2.0 | HF metadata shows "license: unknown"; original PAN-X repo (afshinrahimi/mmner) is Apache-2.0; SEACrowd repackaging is Apache-2.0 | **PENDING VERIFICATION** — Exact downloaded `wikiann` release licence unknown |
 | **BBMP Grievances** | Govt Open Data | Not accessed; no data downloaded | **UNVERIFIED** |
 | **GHMC Grievances** | Govt Open Data | Not accessed; no data downloaded | **UNVERIFIED** |
 
@@ -157,7 +157,7 @@ Since **no labeled Romanized Telugu/Kannada datasets exist for our infrastructur
 - [ ] Naamapadam licence discrepancy resolved (CC0 vs CC-BY-NC-4.0)
 - [ ] Dakshina CC BY-SA 4.0 obligations documented
 - [ ] Bhasha-Abhijnaanam CC0 qualifications reviewed
-- [ ] WikiAnn MIT licence verified against downloaded release
+- [ ] WikiAnn licence verified (HF `wikiann` card: unknown; PAN-X source: Apache-2.0)
 - [ ] **Status clarification: Local acquisition and record inspection complete for downloaded datasets; licence verification not complete**
 
 ---

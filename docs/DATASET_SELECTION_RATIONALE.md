@@ -19,7 +19,7 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 | Dataset | Location | Verified Records | Languages/Scripts | Labels | Licence | Priority |
 |---------|----------|------------------|-------------------|--------|---------|----------|
 | **Naamapadam** | `data/raw/hf/naamapadam_te/`, `data/raw/hf/naamapadam_kn/` | te: 507,741 train, 2,700 val, 847 test; kn: 471,763 train, 2,381 val, 1,019 test | te, kn (native) | NER: PER, LOC, ORG (BIO) | **PENDING VERIFICATION** (HF metadata: CC0 vs dataset script: CC-BY-NC-4.0) | **P1** |
-| **WikiAnn/PAN-X** | `data/raw/hf/wikiann/te/`, `data/raw/hf/wikiann/kn/` | te: 1,000 each split; kn: 100 each split | te, kn (native) | NER: PER, LOC, ORG (7 tags) | **PENDING VERIFICATION** (HF metadata: MIT) | **P2** |
+| **WikiAnn (PAN-X)** | `data/raw/hf/wikiann/te/`, `data/raw/hf/wikiann/kn/` | te: 1,000 each split; kn: 100 each split | te, kn (native) | NER: PER, LOC, ORG (7 tags) | **PENDING VERIFICATION** (HF `wikiann` card: unknown; PAN-X source: Apache-2.0) | **P2** |
 | **Dakshina** | `data/raw/hf/dakshina/google-dakshina.csv` | 128,825 total; te: 10,224; kn: 10,209 | 12 langs × native/roman parallel | Native ↔ Romanized transliteration | **PENDING VERIFICATION** (Google Research README: CC BY-SA 4.0) | **P1** |
 | **Bhasha-Abhijnaanam** | `data/raw/hf/bhasha_abhijnaanam/bhasha-abhijnaanam.json` | 88,014 total; te: 5,766 (4,754 Romanized); kn: 5,861 (4,849 Romanized) | 22 langs (native + Romanized) | Language ID (22 langs) | **PENDING VERIFICATION** (HF dataset card: CC0 with qualifications) | **P1** |
 | **BBMP Grievances** | — | **Not downloaded** (API inaccessible) | kn, en (metadata) | Civic categories | **Unverified** | **P1** (pending) |
@@ -48,7 +48,7 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 **Labels:** 7 NER tags (PER, LOC, ORG in BIO scheme)  
 **Limitations:** Very small for Kannada (100 train); Wikipedia domain, not infrastructure  
 **Proposed use case:** Cross-validation, multilingual NER baseline  
-**Licence:** MIT per HF metadata — **pending verification against exact downloaded release.**
+**Licence:** **PENDING VERIFICATION** — HF `wikiann` / `unimelb-nlp/wikiann` card shows "license: unknown"; original PAN-X repo (afshinrahimi/mmner) is Apache-2.0; SEACrowd repackaging is Apache-2.0. Cannot assume Apache-2.0 for the exact downloaded `wikiann` release without verification.
 
 ### Dakshina (P1 — Candidate for Transliteration)
 **Source:** `google/dakshina` via HF Hub (Google Research)  
@@ -206,8 +206,8 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 | `data/raw/hf/naamapadam_kn/kn_train.json` | Naamapadam Kannada train (471,763) |
 | `data/raw/hf/naamapadam_kn/kn_val.json` | Naamapadam Kannada val (2,381) |
 | `data/raw/hf/naamapadam_kn/kn_test.json` | Naamapadam Kannada test (1,019) |
-| `data/raw/hf/wikiann/te/*.parquet` | WikiAnn Telugu (1,000 per split) |
-| `data/raw/hf/wikiann/kn/*.parquet` | WikiAnn Kannada (100 per split) |
+| `data/raw/hf/wikiann/te/*.parquet` | WikiAnn (PAN-X) Telugu (1,000 per split) |
+| `data/raw/hf/wikiann/kn/*.parquet` | WikiAnn (PAN-X) Kannada (100 per split) |
 | `data/raw/hf/dakshina/google-dakshina.csv` | Dakshina transliteration (128,825 rows) |
 | `data/raw/hf/bhasha_abhijnaanam/bhasha-abhijnaanam.json` | Bhasha-Abhijnaanam LID (88,014) |
 | `data/raw/hf/data/te_IndicNER_v1.0.zip`, `kn_IndicNER_v1.0.zip` | IndicNER zips (verified duplicate) |
