@@ -1,25 +1,52 @@
-"""Minimal ML service for Phase 0.
+"""ML Service API for Infrastructure Stakeholder Intelligence.
 
-This only proves that FastAPI runs and reports the real state of the
-environment. No models are loaded and no predictions are made here.
-Model loading and inference are implemented in Phase 3.
+Provides endpoints for:
+- Language detection (/detect-language)
+- Concern classification (/classify)
+- Entity extraction (/extract)
+- Combined analysis (/analyze)
+
+Phase 0-3: Models NOT loaded, inference endpoints return 503.
+Phase 4+: Models will be loaded here.
+
+Architecture:
+- app/schemas.py: Pydantic request/response models
+- app/routes.py: API route handlers
+- app/model_service.py: Model interface abstraction
 """
 
+import asyncio
 import platform
+from contextlib import asynccontextmanager
 
 import torch
 from fastapi import FastAPI
 
-app = FastAPI(title="Infrastructure Stakeholder Intelligence ML Service")
+from app.routes import router
 
 
-@app.get("/health")
-def health() -> dict:
-    return {
-        "status": "ok",
-        "service": "ml-service",
-        "python": platform.python_version(),
-        "torch": torch.__version__,
-        "cuda_available": torch.cuda.is_available(),
-        "models_loaded": False,
-    }
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    """Lifespan context manager for startup/shutdown events."""
+    print(f"[ML Service] Starting...")
+    print(f"[ML Service] Python: {platform.python_version()}")
+    print(f"[ML Service] PyTorch: {torch.__version__}")
+    print(f"[ML Service] CUDA: {torch.cuda.is_available()}")
+    yield
+
+
+app = FastAPI(
+    title="Infrastructure Stakeholder Intelligence ML Service",
+    description="""
+    ML Service API for infrastructure stakeholder analysis.
+
+    **Note:** In Phase 0-3, inference endpoints return 503 (models not loaded).
+    Models are implemented in Phase 3 after data labeling and training.
+
+    Supported languages: en, te, te-Latn, kn, kn-Latn
+    """,
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.include_router(router)
