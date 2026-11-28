@@ -1,7 +1,7 @@
 # Development Progress
 
 **Project:** Knowledge-Driven Stakeholder Analysis and Risk Intelligence for Infrastructure Planning
-**Last Updated:** 2026-11-22
+**Last Updated:** 2026-11-28
 
 ---
 
@@ -13,7 +13,7 @@
 | **5** | Documents & Citizen Feedback | Dev 1 | ✅ Implemented | Week 2-3 |
 | **6** | Knowledge Graph | Dev 1 | ✅ Implemented | Week 4-6 |
 | **7** | Risk Analysis Engine | Dev 1 | ✅ Implemented | Week 5-7 |
-| **8** | ML Service Integration | Dev 2 | ⏳ Not started | Week 3-4 |
+| **8** | ML Service Integration | Dev 1 | ⏳ Not started | Week 3-4 |
 | **9** | Testing & Hardening | All | 🔄 In progress | Week 10-11 |
 
 **Next Focus:** Prompt 8 (ML Service Integration) - awaiting approval to start
@@ -102,15 +102,29 @@
 **No remaining limitations:** All Prompt 7 defects have been corrected and documented.
 - Historical evidence safeguards enforced: cannot independently establish verified current risk, implementation, or effectiveness
 
-### mBERT / XLM-R Model Training ⏳ Not Started
+### Dataset Research & Acquisition (Local Files Only) ✅ Complete
 
 | Item | Status | Notes |
 |------|--------|-------|
-| Dataset preparation | ⏳ Not started | Research phase only |
-| Model loading (mBERT) | ⏳ Not started | Models not loaded |
-| Model loading (XLM-R) | ⏳ Not started | Models not loaded |
-| Training loop | ⏳ Not started | Not implemented |
-| ML service endpoints | ⏳ Not started | `/classify`, `/extract`, `/analyze` not implemented |
+| Dataset research (15+ datasets) | ✅ Complete | DATASET_REGISTRY.md cataloged with gaps |
+| P1 HuggingFace datasets downloaded | ✅ Complete | Naamapadam, Dakshina, Bhasha-Abhijnaanam, WikiAnn (local files only) |
+| Dataset inspection & verification | ✅ Complete | All counts, formats, labels verified from local files |
+| Dataset selection rationale | ✅ Complete | DATASET_SELECTION_RATIONALE.md with mappings |
+| IndicNER duplication verified | ✅ Complete | Byte-for-byte identical to Naamapadam for te/kn |
+| Bhasha Romanized data corrected | ✅ Complete | 4,754 te-Latn + 4,849 kn-Latn Romanized records exist |
+| Naamapadam val split corrected | ✅ Complete | Kannada val = 2,381 (was 673) |
+| Licence verification | ❌ Incomplete | Multiple discrepancies unresolved (see DATASET_REGISTRY.md) |
+| Government datasets (BBMP/GHMC) | ❌ Not downloaded | API inaccessible; manual download required |
+
+### ML Service Integration ⏳ Not Started (Dev 1 Ownership)
+
+| Item | Status | Notes |
+|------|--------|-------|
+| Model loading (mBERT) | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
+| Model loading (XLM-R) | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
+| Training loop | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
+| ML service endpoints (`/classify`, `/extract`, `/analyze`) | ⏳ Not started | **Dev 1 ownership** |
+| 4GB VRAM feasibility validation | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
 
 ---
 
@@ -142,7 +156,7 @@
 | Model loading (mBERT, XLM-R) | Planned | Not yet implemented |
 | Application modules (all) | Planned | Not yet implemented |
 
-**Git State**
+**Git State (Historical — as of Phase 0 completion, 2026-11-15)**
 
 ```
 Branch: develop
@@ -192,15 +206,15 @@ a503913 chore: initial commit
 | Milestone | Target | Status | Assigned To |
 |-----------|--------|--------|-------------|
 | M0: Tooling Ready | 2026-11-15 | ✅ Done | All |
-| M1: Backend Ready | Week 2 | ⏳ Planned | Dev 1 |
-| M2: Data Pipeline Ready | Week 3 | ⏳ Planned | Dev 1, Dev 3 |
-| M3: ML Service Ready | Week 4 | ⏳ Planned | Dev 2 |
-| M4: Knowledge Base Ready | Week 6 | ⏳ Planned | Dev 1, Dev 2 |
-| M5: Risk Engine Working | Week 7 | ⏳ Planned | Dev 1 |
-| M6: API Integration Complete | Week 8 | ⏳ Planned | Dev 3 |
-| M7: MVP Frontend Done | Week 10 | ⏳ Planned | Dev 3 |
-| M8: Integration Verified | Week 11 | ⏳ Planned | All |
-| M9: Release Ready | Week 12 | ⏳ Planned | All |
+| M1: Backend Ready | Week 2 | ✅ Done | Dev 1 |
+| M2: Data Pipeline Ready | Week 3 | ✅ Done | Dev 1, Dev 2 |
+| M3: ML Service Ready | Week 4 | ⏳ Not started | Dev 1 |
+| M4: Knowledge Base Ready | Week 6 | ✅ Done | Dev 1 |
+| M5: Risk Engine Working | Week 7 | ✅ Done | Dev 1 |
+| M6: API Integration Complete | Week 8 | ⏳ Not started | Dev 1 |
+| M7: MVP Frontend Done | Week 10 | ⏳ Not started | Dev 3 |
+| M8: Integration Verified | Week 11 | ⏳ Not started | All |
+| M9: Release Ready | Week 12 | ⏳ Not started | All |
 
 ---
 
@@ -209,21 +223,31 @@ a503913 chore: initial commit
 > **For weekly sync updates**
 
 ### Dev 1 (Coordinator)
-- [ ] Convex schema defined and deployed
-- [ ] Authentication provider selected
-- [ ] CRUD operations implemented
-- [ ] Knowledge graph tables created
-- [ ] Risk engine algorithm
+- [x] Convex schema defined and deployed
+- [x] Authentication provider selected
+- [x] CRUD operations implemented
+- [x] Knowledge graph tables created
+- [x] Risk engine algorithm
 - [ ] Deployment guide
+- [ ] ML service integration (Prompt 8)
+- [ ] Model loading (mBERT, XLM-R)
+- [ ] Training loop implementation
+- [ ] ML service endpoints (`/classify`, `/extract`, `/analyze`)
+- [ ] 4GB VRAM feasibility validation
 
-### Dev 2 (Akshay)
-- [ ] Dataset research and preparation
-- [ ] mBERT loaded and tested
-- [ ] XLM-R loaded and tested
-- [ ] Model training/validation completed
-- [ ] `/classify` endpoint implemented
-- [ ] `/extract` endpoint implemented
-- [ ] OpenAPI documentation
+### Dev 2 (Akshay) — Dataset Research & Preparation Only
+- [x] Dataset research and preparation (15+ datasets cataloged, gaps identified)
+- [x] P1 HuggingFace datasets downloaded & inspected (Naamapadam, Dakshina, Bhasha, WikiAnn)
+- [x] Dataset verification complete (counts, formats, labels, duplication check)
+- [x] Dataset selection rationale documented with label mappings
+- [x] IndicNER duplication verified (identical to Naamapadam for te/kn)
+- [x] Bhasha Romanized records confirmed (4,754 te-Latn, 4,849 kn-Latn)
+- [x] Naamapadam val split corrected (kn=2,381)
+- [ ] BBMP/GHMC grievance data manually downloaded
+- [ ] Annotation guidelines for 5-category classification drafted (pending Dev 1 approval)
+- [ ] Licence verification for all datasets (multiple discrepancies unresolved — not complete)
+- [ ] Government dataset schema inspection (BBMP/GHMC)
+- [ ] Preprocessing pipelines designed (pending Dev 1 approval — not complete)
 
 ### Dev 3 (Lucky)
 - [ ] UI architecture design
@@ -307,7 +331,6 @@ The application `user` table includes:
 -
 
 **Decisions needed:**
-- Auth provider selection
 - Convex deployment sharing model
 
 ---
@@ -316,5 +339,7 @@ The application `user` table includes:
 
 - **Three developers**: Coordinator (Dev 1), Akshay (Dev 2), Lucky (Dev 3)
 - **Lucky's ownership boundaries**: Cannot own Convex backend, ML training, knowledge graph, or risk engine
-- **Sequential ownership**: Dev 3 frontend waits for Dev 1/Div 2 API contracts
-- **Phase 0 not complete** until PR merged + team confirmation
+- **Sequential ownership**: Dev 3 frontend waits for Dev 1/Dev 2 API contracts
+- **Phase 0 complete** (PR merged, team confirmation pending)
+- **ML Service Integration (Prompt 8) is Dev 1 ownership** — Dev 2 scope limited to dataset research and preparation only
+- **All model training, loading, and endpoint implementation requires Coordinator approval**
