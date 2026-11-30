@@ -5,6 +5,26 @@
 
 ---
 
+## 2026-11-29 — Approved Decisions
+
+### Decisions 008, 009, 010 Approved
+- **Decision 008 (Evidence Corpus Source) - 2026-11-29:** Uses combination of genuine open evidence and synthetic fixtures. Synthetic records are clearly labelled and never represented as genuine historical evidence or real citizen feedback.
+- **Decision 009 (Romanized Language Handling) - 2026-11-29:** Experimental comparison of direct Romanized-text processing vs transliteration-assisted processing. Results reported separately per language/script variant.
+- **Decision 010 (Testing Framework) - 2026-11-29:** Python ML service: pytest. Frontend: Vitest. End-to-end: Playwright.
+
+### Project Scope Confirmed
+The project remains limited to:
+1. **Idea 1 — Infrastructure Project Risk Validation:** Analyse project information using civil/infrastructure engineering, manufacturing, software knowledge, regulations, and historical evidence to identify risks, impacts, compliance gaps and mitigations.
+2. **Idea 2 — Multilingual Citizen Feedback Intelligence:** Analyse citizen feedback in English, Telugu (native and Romanized), Kannada (native and Romanized), classify concerns, extract entities, connect to project knowledge and support evidence-grounded Q&A.
+
+Both ideas share the same Infrastructure Knowledge Graph and evidence layer.
+
+### Pending Dataset Work
+- Dataset acquisition and training remain pending.
+- **Next task:** Verify exact dataset licences, release versions, schemas, splits and relevance before acquiring any dataset.
+
+---
+
 ## Current Status Summary
 
 | Prompt | Name | Owner(s) | Status | Target |

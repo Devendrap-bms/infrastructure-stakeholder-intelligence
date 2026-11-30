@@ -2,6 +2,13 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { authComponent } from "./auth";
+import {
+  checkUserAuthorized,
+  checkUserProjectRole,
+  computeInherentRiskScore,
+  getRiskLevelFromScore,
+  generateRiskCandidatesInternal,
+} from "./riskInternal";
 
 type AppUser = {
   authId: string;
@@ -71,50 +78,6 @@ type _EvidenceVerificationStatus = "verified" | "unverified";
 type _EvidenceRelevance = "primary" | "supporting";
 type _EvidenceStrength = "verified" | "unverified";
 
-async function getCurrentAppUser(ctx: unknown): Promise<AppUser | null> {
-  const db = (ctx as any).db;
-  const betterAuthUser = await authComponent.safeGetAuthUser(ctx as any);
-  if (!betterAuthUser) return null;
-  const userRecord = betterAuthUser as { _id: string };
-  const user = await db
-    .query("user")
-    .withIndex("authId", (q: { eq: (key: string, value: string) => unknown }) =>
-      q.eq("authId", userRecord._id),
-    )
-    .first();
-  return user ?? null;
-}
-
-async function checkUserAuthorized(ctx: unknown): Promise<AppUser> {
-  const user = await getCurrentAppUser(ctx);
-  if (!user) throw new Error("Not authenticated");
-  if (user.isBlocked) throw new Error("Account is blocked");
-  return user;
-}
-
-async function checkUserProjectRole(
-  ctx: unknown,
-  projectId: string,
-  currentUser: AppUser,
-): Promise<"owner" | "editor" | "viewer" | "none"> {
-  const db = (ctx as any).db;
-
-  const project = await db.get(projectId);
-  if (!project) throw new Error("Project not found");
-
-  if (project.ownerId === currentUser.authId) return "owner";
-
-  const membership = (await db
-    .query("project_members")
-    .withIndex("project_user", (q: any) =>
-      q.eq("projectId", projectId).eq("userId", currentUser.authId),
-    )
-    .first()) as { role: "owner" | "editor" | "viewer" } | null;
-
-  if (!membership) return "none";
-  return membership.role;
-}
-
 function _isViewer(
   accessLevel: "owner" | "editor" | "viewer" | "none",
 ): boolean {
@@ -125,21 +88,6 @@ function _canMutate(
   accessLevel: "owner" | "editor" | "viewer" | "none",
 ): boolean {
   return accessLevel === "owner" || accessLevel === "editor";
-}
-
-function computeInherentRiskScore(
-  likelihood: Likelihood,
-  impact: Impact,
-  exposure: Exposure,
-): number {
-  return likelihood * impact * exposure;
-}
-
-function getRiskLevelFromScore(score: number): RiskLevel {
-  if (score >= 81) return "critical";
-  if (score >= 61) return "high";
-  if (score >= 21) return "medium";
-  return "low";
 }
 
 function _parseScaleValue(value: number | undefined): number {
@@ -1654,5 +1602,26 @@ export const assessResidualRisk = mutation({
       assessmentNotes,
       assessmentHistoryId,
     };
+  },
+});
+
+export const generateRiskCandidates = mutation({
+  args: {
+    projectId: v.id("projects"),
+    maxCandidates: v.optional(v.number()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    if (accessLevel === "viewer") {
+      throw new Error("Unauthorized: Viewer cannot generate risk candidates");
+    }
+
+    return await generateRiskCandidatesInternal(ctx, args.projectId, currentUser, args.maxCandidates);
   },
 });

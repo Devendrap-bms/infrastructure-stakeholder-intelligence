@@ -1,20 +1,57 @@
 # Dataset Selection Rationale — Infrastructure Stakeholder Intelligence
 
-**Project:** Infrastructure Stakeholder Intelligence  
-**Owner:** Developer 2 (Akshay)  
-**Status:** Verified — Dataset Research & Acquisition Complete (Local Files Only); Training NOT Started  
-**Last Updated:** 2026-11-28  
-**Phase:** Phase 3 (ML Core) — Dataset Research & Acquisition Complete
+**Project:** Infrastructure Stakeholder Intelligence
+**Owner:** Devendra (Coordinator)
+**Status:** Research Complete — Dataset Acquisition Pending Verification
+**Last Updated:** 2026-11-29
+**Phase:** Phase 3 (ML Core) — Research Complete, Verification Pending
+
+---
+
+## Project Scope
+
+This document describes the dataset landscape for the project's two combined ideas:
+
+### Track A — Infrastructure Knowledge and Risk Evidence (Idea 1)
+
+Infrastructure/project risk validation using:
+- Civil and infrastructure engineering knowledge
+- Manufacturing-related knowledge
+- Software and technology-related knowledge
+- Applicable rules, regulations and standards
+- Historical evidence, risks, impacts and mitigation measures
+
+**Track A data sources** connect through the shared Infrastructure Knowledge Graph and evidence layer.
+
+### Track B — Multilingual Citizen Feedback (Idea 2)
+
+Citizen feedback analysis for:
+- English, native Telugu, Romanized Telugu, native Kannada, Romanized Kannada
+- Language identification, 5-category concern classification, entity extraction
+- Connectivity to infrastructure projects and knowledge
+- Evidence-grounded question answering
+
+**Track B data sources** connect through the shared Infrastructure Knowledge Graph and evidence layer.
 
 ---
 
 ## Executive Summary
 
-Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, WikiAnn, Dakshina, Bhasha-Abhijnaanam). **No Romanized Telugu/Kannada labeled datasets exist for our 5-category infrastructure classification or 4-type entity extraction in the locally inspected files.** **Correction:** Bhasha-Abhijnaanam contains Romanized records (4,754 te-Latn, 4,849 kn-Latn) but no Romanized training split was verified locally. The official IndicLID repository also lists separate Roman-script training resources for language identification — **identified but not locally acquired or verified**. **Candidate resources** for potential use: **Naamapadam (NER)**, **WikiAnn/PAN-X (NER cross-validation)**, **Dakshina (transliteration)**, **Bhasha-Abhijnaanam (language ID — native-script records; Romanized records also exist, but no Romanized training split was verified locally)**. BBMP/GHMC grievance datasets not accessible via API; manual download required. **IndicNER verified as byte-for-byte duplicate of Naamapadam for te/kn — not additional training data.** **Licence discrepancies unresolved for Naamapadam, Dakshina, Bhasha, WikiAnn — exact downloaded release terms not fully verified.** No model training, transliteration model training, or inference endpoint implementation is authorized without Developer 1 approval. All training and preprocessing plans are proposed, subject to Developer 1 approval.
+Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, WikiAnn, Dakshina, Bhasha-Abhijnaanam). These represent **candidate resources** for potential use, not approved datasets.
+
+**No dataset is approved for model training yet.** All licence discrepancies must be resolved by the Coordinator before any training begins.
+
+Key findings:
+- **Naamapadam:** Contains NER-labelled records (PER, LOC, ORG) for native Telugu/Kannada only; no Romanized scripts; CC0 vs CC-BY-NC-4.0 licence discrepancy.
+- **WikiAnn:** Very small for Kannada (100 train); licence unknown on exact downloaded release.
+- **Dakshina:** Parallel native↔Romanized corpus; CC BY-SA 4.0 obligations must be verified.
+- **Bhasha-Abhijnaanam:** Language identification records with qualifications on underlying source rights; Romanized records exist but not verified as training-suited.
+
+**CRITICAL:** No genuine five-category infrastructure-feedback classification dataset has been established. Synthetic data is only for development/testing and is never genuine citizen or historical evidence.
 
 ---
 
-## Downloaded Datasets Summary (Candidate Resources — Not Final Approved Selections)
+## DLicensed Datasets Summary (Candidate Resources — Not Approved for Training)
 
 | Dataset | Location | Verified Records | Languages/Scripts | Labels | Licence | Priority |
 |---------|----------|------------------|-------------------|--------|---------|----------|
@@ -25,50 +62,67 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 | **BBMP Grievances** | — | **Not downloaded** (API inaccessible) | kn, en (metadata) | Civic categories | **Unverified** | **P1** (pending) |
 | **GHMC Grievances** | — | **Not downloaded** (API inaccessible) | te, en (metadata) | Civic categories | **Unverified** | **P1** (pending) |
 | **IndicNER** | `data/raw/hf/data/` (zips) | **Byte-for-byte identical to Naamapadam for te/kn** | te, kn (native) | NER: PER, LOC, ORG (BIO) | CC-BY-4.0 | **Duplicate** |
+| **IndicLID Training Archives** | **Identified but not locally acquired** | — | Multiple | Language ID | **PENDING VERIFICATION** | Candidate |
 
 ---
 
-## Dataset Verification Details (Candidate Resources — Not Final Approved Selections)
+## Dataset Verification Details (Candidate Resources — Not Approved for Training)
 
 ### Naamapadam (P1 — Candidate for NER Training)
-**Source:** `ai4bharat/naamapadam` via HF Hub  
-**Files:** `te_train.json` (507,741 lines), `te_val.json` (2,700), `te_test.json` (847), `kn_train.json` (471,763), `kn_val.json` (2,381), `kn_test.json` (1,019)  
-**Format:** JSONL with `words` (list of tokens) and `ner` (list of BIO tags)  
-**Labels:** `B-PER`, `I-PER`, `B-LOC`, `I-LOC`, `B-ORG`, `I-ORG`, `O`  
-**Limitations:** No Romanized scripts; DATE tag present in some versions but not used; entity types don't include PROJECT  
-**Proposed use case:** Primary NER training data for native Telugu/Kannada; map to PROJECT/LOCATION/PERSON/ORG  
-**Note:** Validation split for Kannada corrected from 673 to 2,381 records after re-inspection.  
-**Licence Discrepancy:** HF metadata shows CC0; dataset loading script specifies CC-BY-NC-4.0. **Exact downloaded release terms must be reconciled by Developer 1 before use.**
+**Source:** `ai4bharat/naamapadam` via HF Hub
+**Files:** `te_train.json` (507,741 lines), `te_val.json` (2,700), `te_test.json` (847), `kn_train.json` (471,763), `kn_val.json` (2,381), `kn_test.json` (1,019)
+**Format:** JSONL with `words` (list of tokens) and `ner` (list of BIO tags)
+**Labels:** `B-PER`, `I-PER`, `B-LOC`, `I-LOC`, `B-ORG`, `I-ORG`, `O`
+**Limitations:** No Romanized scripts; DATE tag present in some versions but not used; entity types don't include PROJECT
+**Proposed use case:** Primary NER training data for native Telugu/Kannada; map to PROJECT/LOCATION/PERSON/ORG
+**Note:** Validation split for Kannada corrected from 673 to 2,381 records after re-inspection.
+
+**Licence Preservation:** Naamapadam has a **CC0 versus CC-BY-NC-4.0 discrepancy** between HF metadata and dataset loading script. This blocker must be resolved before any use.
 
 ### WikiAnn/PAN-X (P2 — Candidate for NER Evaluation)
-**Source:** `wikiann` via HF Hub  
-**Files:** Parquet per language/split (te/kn × train/test/validation)  
-**Records:** te: 1,000 per split; kn: 100 per split (small)  
-**Format:** `tokens`, `ner_tags` (int indices 0-6), `langs`, `spans`  
-**Labels:** 7 NER tags (PER, LOC, ORG in BIO scheme)  
-**Limitations:** Very small for Kannada (100 train); Wikipedia domain, not infrastructure  
-**Proposed use case:** Cross-validation, multilingual NER baseline  
-**Licence:** **PENDING VERIFICATION** — HF `wikiann` / `unimelb-nlp/wikiann` card shows "license: unknown"; original PAN-X repo (afshinrahimi/mmner) is Apache-2.0; SEACrowd repackaging is Apache-2.0. Cannot assume Apache-2.0 for the exact downloaded `wikiann` release without verification.
+**Source:** `wikiann` via HF Hub
+**Files:** Parquet per language/split (te/kn × train/test/validation)
+**Records:** te: 1,000 per split; kn: 100 per split (small)
+**Format:** `tokens`, `ner_tags` (int indices 0-6), `langs`, `spans`
+**Labels:** 7 NER tags (PER, LOC, ORG in BIO scheme)
+**Limitations:** Very small for Kannada (100 train); Wikipedia domain, not infrastructure
+
+**Licence Preservation:** **WikiAnn exact release licence unknown** on HF card. Original PAN-X repo is Apache-2.0, but cannot assume this for the downloaded `wikiann` release without verification.
 
 ### Dakshina (P1 — Candidate for Transliteration)
-**Source:** `google/dakshina` via HF Hub (Google Research)  
-**File:** `google-dakshina.csv` (128,825 rows × 3 columns: `lang_code`, `indic`, `roman`)  
-**Languages:** 12 including te (10,224), kn (10,209)  
-**Format:** Native script text ↔ Romanized parallel corpus  
-**Limitations:** No classification/NER labels; sentence-level pairs only  
-**Proposed use case:** Train native→roman transliteration model for Romanized data creation — **pending Developer 1 approval**  
-**Licence:** **PENDING VERIFICATION** — Google Research dataset README states CC BY-SA 4.0 (requires attribution and ShareAlike). Previously misidentified as Apache-2.0.
+**Source:** `google/dakshina` via HF Hub (Google Research)
+**File:** `google-dakshina.csv` (128,825 rows × 3 columns: `lang_code`, `indic`, `roman`)
+**Languages:** 12 including te (10,224), kn (10,209)
+**Format:** Native script text ↔ Romanized parallel corpus
+**Limitations:** No classification/NER labels; sentence-level pairs only
+
+**Licence Preservation:** **CC BY-SA 4.0 obligations must be verified** — requires attribution and ShareAlike conditions. Previously misidentified as Apache-2.0.
 
 ### Bhasha-Abhijnaanam (P1 — Candidate for Language ID)
-**Source:** `ai4bharat/bhasha-abhijnaanam` via HF Hub  
-**File:** `bhasha-abhijnaanam.json` (88,014 records with `data` array)  
-**Languages:** 22 Indic languages (native scripts + Romanized records)  
-**Records per lang:** Telugu: 5,766 (4,754 Romanized); Kannada: 5,861 (4,849 Romanized)  
-**Format:** `unique_identifier`, `native sentence`, `romanized sentence`, `language`, `script`, `source`  
-**Critical finding:** **Romanized records EXIST** (4,754 te-Latn, 4,849 kn-Latn) but **no Romanized training split was verified in the locally inspected files** — native script records lack explicit train/val/test splits in the downloaded file  
-**Additional resources:** The official IndicLID repository lists separate Roman-script training resources for language identification. These are **identified but not locally acquired or verified**.  
-**Proposed use case:** Language identification model for routing input to correct pipeline (native scripts); Romanized records available for evaluation of LID on Romanized input — **pending Developer 1 approval**  
-**Licence:** **PENDING VERIFICATION** — HF dataset card states CC0 with qualifications (manually collected data CC0, with qualifications concerning underlying source material). Previously misidentified as Apache-2.0.
+**Source:** `ai4bharat/bhasha-abhijnaanam` via HF Hub
+**File:** `bhasha-abhijnaanam.json` (88,014 records with `data` array)
+**Languages:** 22 Indic languages (native scripts + Romanized records)
+**Records per lang:** Telugu: 5,766 (4,754 Romanized); Kannada: 5,861 (4,849 Romanized)
+**Format:** `unique_identifier`, `native sentence`, `romanized sentence`, `language`, `script`, `source`
+
+**Critical finding:** **Romanized records EXIST** (4,754 te-Latn, 4,849 kn-Latn) but **not verified as training-suited**.
+
+**Additional resources:** The official IndicLID repository lists separate Roman-script training resources for language identification. These are **identified but not locally acquired or verified**.
+
+**Licence Preservation:** HF dataset card states **CC0 with qualifications** (manually collected data CC0, with qualifications concerning underlying source rights).
+
+**NOT TRAINING DATA:** Bhasha-Abhijnaanam contains language-labelled records but should not be designated as training data merely because it contains language-labelled records. It is a **candidate evaluation/test resource** until the exact release's training suitability, splits and licence are verified.
+
+---
+
+## Key ML Tasks (Distinct from Dataset Acquisition)
+
+The following ML tasks are conceptually distinct from dataset selection:
+
+1. **Language identification** — Determining language/script of input text
+2. **Five-category concern classification:** environmental, social, technical, financial, legal
+3. **Named entity recognition** — Extracting LOCATION, PERSON, ORG, PROJECT entities
+4. **Transliteration experiments** — Converting between native script and Romanized forms
 
 ---
 
@@ -88,12 +142,34 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 
 ---
 
-## Proposed Datasets for Phase 3 Training (Candidate Resources — Not Final Approved Selections)
+## Proposal: No Dataset Approved for Training
+
+**As of 2026-11-29: No dataset is approved for model training yet.**
+
+**Explicit statements:**
+- **Naamapadam: Licence blocker remains.** The CC0 vs CC-BY-NC-4.0 discrepancy has not been resolved.
+- **WikiAnn: Licence unknown on exact downloaded release.** Cannot assume Apache-2.0 without verification.
+- **Dakshina: CC BY-SA 4.0 obligations must be verified** before use.
+- **Bhasha-Abhijnaanam: CC0 qualification and underlying source rights require verification.** Not approved as training data.
+- **IndicLID Training Archives: Individual data licences must be verified.**
+- **IndicLID Training Resources (Roman-script): Identified but not locally acquired or verified.**
+
+**No genuine five-category infrastructure-feedback classification dataset has been established.**
+
+---
+
+## Synthetic Data Policy
+
+Synthetic data is only for development/testing and is **never genuine citizen or historical evidence**. Synthetic records must always be explicitly labelled when used.
+
+---
+
+## Proposed Datasets for Phase 3 Training (Candidate Resources — Not Approved)
 
 ### For NER (Entity Extraction — `/extract` endpoint)
 | Priority | Dataset | Proposed Role | Train/Val/Test Split |
 |----------|---------|---------------|----------------------|
-| **P1** | Naamapadam (te, kn) | Primary training (proposed) | **Preserve original splits** (no merging val into train without Developer 1 approval) |
+| **P1** | Naamapadam (te, kn) | Primary training (proposed) | **Preserve original splits** (no merging val into train without Coordinator approval) |
 | **P2** | WikiAnn (te, kn) | Cross-validation (proposed) | Use as-is (small) |
 
 **Label Mapping to SHARED_CONTRACTS.md §2.2:**
@@ -107,15 +183,15 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 ### For Language Identification (preprocessing pipeline)
 | Priority | Dataset | Proposed Role |
 |----------|---------|---------------|
-| **P1** | Bhasha-Abhijnaanam | Train LID classifier (22 languages × native scripts) — **pending Developer 1 approval** |
+| **P1** | Bhasha-Abhijnaanam | Train LID classifier (22 languages × native scripts) — **pending Coordinator approval** |
 
 ### For Transliteration (Romanized handling)
 | Priority | Dataset | Proposed Role |
 |----------|---------|---------------|
-| **P1** | Dakshina | Train native→roman transliteration model — **pending Developer 1 approval** |
+| **P1** | Dakshina | Train native→roman transliteration model — **pending Coordinator approval** |
 
 ### For 5-Category Classification (`/classify` endpoint)
-**No suitable dataset exists.** Required action (pending Developer 1 approval):
+**No suitable dataset exists.** Required action (pending Coordinator approval):
 - Manual annotation of BBMP/GHMC grievance data (once downloaded)
 - Map civic categories → 5 contracted categories
 - Target: 2,000 labeled samples per language per category
@@ -153,7 +229,7 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 
 ---
 
-## Preprocessing Requirements (Proposed — Subject to Developer 1 Approval)
+## Preprocessing Requirements (Proposed — Subject to Coordinator Approval)
 
 | Dataset | Preprocessing Steps |
 |---------|---------------------|
@@ -179,20 +255,20 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 
 ---
 
-## Remaining ML Work (Phase 3 Tasks) — All Training/Preprocessing Subject to Developer 1 Approval
+## Remaining ML Work (Phase 3 Tasks) — All Training/Preprocessing Subject to Coordinator Approval
 
 | Task | Status | Blockers |
 |------|--------|----------|
 | Manual download BBMP/GHMC grievance data | ⏳ Pending | Govt portal API inaccessible; manual CSV download needed |
-| Annotate BBMP/GHMC → 5 categories | ⏳ Pending | Requires BBMP/GHMC data + annotation guidelines (pending Dev 1 approval) |
-| Create Romanized labeled data | ⏳ Pending | Requires DECISION_LOG #009 resolution + transliteration model (proposed, pending Dev 1 approval) |
-| Train LID model (Bhasha) | ⏳ Proposed | Candidate data available (native scripts) — **pending Developer 1 approval** |
-| Train transliteration model (Dakshina) | ⏳ Proposed | Parallel corpus available — **pending Developer 1 approval** |
-| Train NER model (Naamapadam) | ⏳ Proposed | Candidate NER data available (PER/LOC/ORG) — **pending Developer 1 approval** |
+| Annotate BBMP/GHMC → 5 categories | ⏳ Pending | Requires BBMP/GHMC data + annotation guidelines (pending approval) |
+| Create Romanized labeled data | ⏳ Pending | Requires DECISION_LOG #009 resolution + transliteration model (proposed, pending approval) |
+| Train LID model (Bhasha) | ⏳ Proposed | Candidate data available (native scripts) — **pending Coordinator approval** |
+| Train transliteration model (Dakshina) | ⏳ Proposed | Parallel corpus available — **pending Coordinator approval** |
+| Train NER model (Naamapadam) | ⏳ Proposed | Candidate NER data available (PER/LOC/ORG) — **pending Coordinator approval** |
 | Train classification model | ⏳ Blocked | No labeled data for 5 infrastructure categories |
-| Implement `/health`, `/classify`, `/extract` endpoints | ⏳ Pending | **Dev 1 ownership** — not Dev 2 task |
-| Validate 4GB VRAM feasibility | ⏳ Pending | Load mBERT/XLM-R and run memory baseline — **pending Developer 1 approval** |
-| Design preprocessing pipelines | ⏳ Proposed | Candidate datasets available — **pending Developer 1 approval** |
+| Implement `/health`, `/classify`, `/extract` endpoints | ⏳ Pending | **Pending Phase 3 approval** |
+| Validate 4GB VRAM feasibility | ⏳ Pending | Load mBERT/XLM-R and run memory baseline — **pending Coordinator approval** |
+| Design preprocessing pipelines | ⏳ Proposed | Candidate datasets available — **pending Coordinator approval** |
 
 ---
 
@@ -219,10 +295,9 @@ Downloaded and inspected **4 dataset families** from HuggingFace (Naamapadam, Wi
 ## Next Actions
 
 1. **Manual download** of BBMP Grievances from `https://data.bengaluru.gov.in/` and GHMC from `https://data.ghmc.gov.in/`
-2. **Resolve DECISION_LOG.md #009** with Dev 1 (Romanized strategy)
-3. **Resolve licence discrepancies** with Coordinator (Naamapadam, Dakshina, Bhasha, WikiAnn)
-4. **Await Coordinator approval** before beginning any model training (LID, transliteration, NER)
-5. **Await Coordinator approval** before validating 4GB VRAM feasibility
+2. **Verify licence discrepancies** with Coordinator (Naamapadam, Dakshina, Bhasha, WikiAnn, IndicLID archives)
+3. **Await Coordinator approval** before beginning any model training (LID, transliteration, NER)
+4. **Await Coordinator approval** before validating 4GB VRAM feasibility
 
 ---
 

@@ -85,6 +85,12 @@ export default defineSchema({
       v.literal("completed"),
       v.literal("failed"),
     ),
+    // Processing attempt identifier for stale worker protection
+    // Incremented on each claim; completion/failure must match the active attempt
+    processingAttempt: v.number(),
+    // Expected total chunk count for the current document version
+    // Used to verify all chunks are persisted before marking completed
+    totalChunks: v.optional(v.number()),
     // Explicit factual verification for evidence integrity
     // Processing completion does NOT equal factual verification - requires explicit verification action
     verificationStatus: v.union(v.literal("unverified"), v.literal("verified")),
@@ -529,6 +535,28 @@ export default defineSchema({
   })
     .index("by_evidence", ["evidenceRef"])
     .index("by_verified_at", ["verifiedAt"]),
+
+  // Extracted document text storage (bounded chunks for 50MB file limit compliance)
+  // Each chunk is 10KB of text, indexed for efficient retrieval
+  // Chunk size chosen as balance between query efficiency and database field limits
+  // processingAttempt ensures chunks are isolated per processing attempt
+  document_texts: defineTable({
+    documentId: v.id("documents"),
+    projectId: v.id("projects"),
+    documentVersion: v.number(),
+    processingAttempt: v.number(),
+    chunkIndex: v.number(),
+    text: v.string(),
+    extractionMethod: v.union(
+      v.literal("pdf_extract"),
+      v.literal("txt_parse"),
+      v.literal("doc_parse"),
+      v.literal("docx_parse"),
+    ),
+    extractedAt: v.number(),
+  })
+    .index("by_document_version", ["documentId", "documentVersion", "processingAttempt"])
+    .index("by_project_document", ["projectId", "documentId"]),
 
   // Knowledge graph entities (Phase 4)
   graph_entities: defineTable({
