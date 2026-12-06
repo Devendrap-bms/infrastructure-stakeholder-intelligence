@@ -602,7 +602,7 @@ Each risk maintains an `auditTrail` array with entries containing:
 
 ## 6. ML Service API Contracts
 
-**Owner:** Dev 2 (Akshay)
+**Owner:** Dev 1 (Coordinator) — ML service integration ownership confirmed
 
 ### 6.1 Health Check
 
@@ -615,11 +615,12 @@ Each risk maintains an `auditTrail` array with entries containing:
   "python": "3.14.6",
   "torch": "2.15.0+cu132",
   "cuda_available": true,
-  "models_loaded": true,
-  "models": ["mbert", "xlm-r"],
+  "models_loaded": false,
+  "models": [],
   "device": "cuda:0"
 }
 ```
+**Note:** `models_loaded: false` accurately reflects that no trained models (mBERT/XLM-R) are loaded. Keyword-based fallback is always available.
 
 ### 6.2 Language Detection
 
@@ -657,12 +658,15 @@ Each risk maintains an `auditTrail` array with entries containing:
     {
       "category": "environmental",
       "confidence": 0.85,
-      "subcategory": "water quality"  // When available
+      "subcategory": "water quality",
+      "method": "keyword",
+      "isModelReady": false
     }
   ]
 }
 ```
-**Categories:** environmental, social, technical, financial, legal
+**Categories:** environmental, social, technical, financial, legal, unclassified
+**Note:** Current implementation uses keyword-based fallback (method: "keyword", isModelReady: false). Supervised ML models (mBERT/XLM-R) are NOT loaded due to lack of labeled Telugu/Kannada infrastructure data. Returns "unclassified" with confidence 0.3 when below threshold.
 
 ### 6.4 Entity Extraction
 
@@ -687,6 +691,7 @@ Each risk maintains an `auditTrail` array with entries containing:
   ]
 }
 ```
+**Note:** Current implementation uses pattern-based regex extraction (not model-based NER). Works for English only — Telugu/Kannada (native and Romanized) extraction is limited to what regex patterns can match. No trained NER model is loaded.
 
 ### 6.5 Combined Analyze (Batch)
 
@@ -927,6 +932,7 @@ export const mlClient = new MLClient(process.env.NEXT_PUBLIC_ML_SERVICE_URL);
 | 1.0 | 2026-11-26 | Prompts 4-6: Auth, Documents, Feedback, Knowledge Graph APIs | Dev 1 |
 | 2.0 | 2026-11-27 | Prompt 7: Risk Analysis Engine, Evidence Traceability, Mitigation Management | Dev 1 |
 | 3.0 | 2026-11-27 | Prompt 7 Defect Corrections: Added INSUFFICIENT_DATA risk level, nullable risk factors/schemas, single source of truth for verification, PROVISIONAL-effectiveness default, mitigation snapshots in residual assessment, category-based coverage via existingMitigationRef, derived audit action in updateRiskStatus, safe prioritized retrieval for unscored risks | Dev 1 |
+| 3.1 | 2026-12-06 | ML Service contracts updated: models_loaded=false, keyword-based fallback documented, supervised ML BLOCKED, entity extraction noted as pattern-based (English only) | Dev 1 |
 
 ---
 

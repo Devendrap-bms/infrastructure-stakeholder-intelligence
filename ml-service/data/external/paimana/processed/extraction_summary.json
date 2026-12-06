@@ -1,0 +1,33 @@
+{
+  "extraction_date": "2026-11-29T16:25:04.223514",
+  "source_file": "ml-service\\data\\external\\paimana\\processed\\PAIMANA_October_2026_raw.txt",
+  "total_records": 30,
+  "completed_projects": 1,
+  "newly_added_projects": 2,
+  "ongoing_projects": 27,
+  "duplicates_removed": 0,
+  "pages_processed": 158,
+  "fields_extracted": [
+    "report_name",
+    "report_month",
+    "pdf_page",
+    "report_section",
+    "project_serial_number",
+    "project_code",
+    "project_name",
+    "state",
+    "agency",
+    "ministry",
+    "sector",
+    "approval_date",
+    "original_start_date",
+    "original_completion_date",
+    "revised_completion_date",
+    "original_cost_crore",
+    "revised_cost_crore",
+    "cumulative_expenditure_crore",
+    "physical_progress_percentage",
+    "extraction_status",
+    "source_text"
+  ]
+}

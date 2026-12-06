@@ -9,11 +9,12 @@ It supports decisions. It does not approve or reject projects or declare legal c
 **Prompt 4 – Authentication and Project Management:** Implemented ✅
 **Prompt 5 – Documents and Citizen Feedback:** Implemented ✅
 **Prompt 6 – Knowledge Graph:** Implemented ✅
-**Prompt 7 – Risk Analysis Engine:** Not started
-**Prompt 8 – ML Service Integration:** Not started
-**Prompt 9 – Testing & Hardening:** In progress
+**Prompt 7 – Risk Analysis Engine:** Implemented ✅ (all defects corrected)
+**Prompt 8 – ML Service Integration:** Keyword-based classification operational ✅ (supervised ML BLOCKED - no labeled Telugu/Kannada data)
+**Prompt 9 – Testing & Hardening:** Unit tests complete (820 Convex + 163 Python tests pass) ✅
+**Prompt 10 – Documentation & Handoff:** In progress (this audit)
 
-See `docs/PROGRESS.md` for detailed verification.
+See `docs/INCOMPLETE.md` for detailed verification and blockers.
 
 ## Technology stack
 

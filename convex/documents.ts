@@ -1,6 +1,7 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, httpAction } from "./_generated/server";
 import { authComponent } from "./auth";
+import { internal } from "./_generated/api";
 
 // File size limits
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
@@ -211,6 +212,9 @@ export const storeDocument = mutation({
       provenance: args.provenance,
       uploadStatus: "completed",
       processingStatus: "pending",
+      processingAttempt: 0,
+      entityExtractionStatus: "pending",
+      totalChunks: undefined,
       uploadedBy: currentUser.authId,
       uploadedAt: now,
       updatedAt: now,
@@ -304,6 +308,9 @@ export const uploadDocument = mutation({
       provenance: args.provenance,
       uploadStatus: "completed",
       processingStatus: "pending",
+      processingAttempt: 0,
+      entityExtractionStatus: "pending",
+      totalChunks: undefined,
       uploadedBy: currentUser.authId,
       uploadedAt: now,
       updatedAt: now,
@@ -373,7 +380,7 @@ export const getDownloadUrl = query({
     }
 
     // Get download URL from Convex storage
-    const downloadUrl = ctx.storage?.getDownloadUrl?.(document.storageId) || "";
+    const downloadUrl = ctx.storage?.getUrl(document.storageId) || "";
 
     // Increment download count
     ctx.db.patch(args.documentId, {
@@ -494,4 +501,637 @@ export const deleteDocument = mutation({
 
     return { success: true };
   },
+});
+
+// ============================================================
+// Document Processing Lifecycle - Text Extraction Foundation
+// ============================================================
+
+// Atomically claim a pending document for processing
+// Prevents concurrent processing by other workers using optimistic locking
+export const claimDocumentForProcessing = mutation({
+  args: { documentId: v.id("documents") },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    // Verify current status is "pending" for safe claim
+    if (document.processingStatus !== "pending") {
+      throw new Error(
+        `Document not available for processing (current status: ${document.processingStatus})`,
+      );
+    }
+
+    // Check project access
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    // Update status to "processing" and increment processingAttempt - patch is atomic
+    const newAttempt = (document.processingAttempt ?? 0) + 1;
+    await ctx.db.patch(args.documentId, {
+      processingStatus: "processing",
+      processingAttempt: newAttempt,
+      updatedAt: Date.now(),
+    });
+
+    return { success: true, documentId: args.documentId, processingAttempt: newAttempt };
+  },
+});
+
+// Atomically mark claim as failed (for extraction errors)
+export const markDocumentProcessingFailed = mutation({
+  args: {
+    documentId: v.id("documents"),
+    errorMessage: v.string(),
+    processingAttempt: v.number(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    if (document.processingStatus !== "processing") {
+      throw new Error(
+        `Document must be in "processing" status to mark as failed (current: ${document.processingStatus})`,
+      );
+    }
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    // Stale worker protection: verify the failure matches the current processing attempt
+    if (document.processingAttempt !== (args as any).processingAttempt) {
+      throw new Error(
+        `Stale worker detected: attempt ${(args as any).processingAttempt} cannot mark document ${args.documentId} as failed (current: ${document.processingAttempt})`,
+      );
+    }
+
+    await ctx.db.patch(args.documentId, {
+      processingStatus: "failed",
+      updatedAt: Date.now(),
+    });
+
+    return { success: true, documentId: args.documentId };
+  },
+});
+
+// Set expected total chunk count when processing begins
+// This must be called before storing chunks for the current version
+export const setDocumentTotalChunks = mutation({
+  args: {
+    documentId: v.id("documents"),
+    totalChunks: v.number(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    if (document.processingStatus !== "processing") {
+      throw new Error(
+        `Document must be in "processing" status to set total chunks (current: ${document.processingStatus})`,
+      );
+    }
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    await ctx.db.patch(args.documentId, {
+      totalChunks: args.totalChunks,
+      updatedAt: Date.now(),
+    });
+
+    return { success: true, documentId: args.documentId };
+  },
+});
+
+// ============================================================
+// Text Extraction Chunk Persistence (with UTF-8 byte size validation)
+// ============================================================
+
+// Maximum Convex document size: 1 MiB = 1,048,576 bytes
+// Maximum chunk UTF-8 byte size: 30 KiB = 30,720 bytes (conservative for Telugu/Kannada 3 bytes/char)
+// Target character count: ~10,000 chars (English: ~10 KB, Telugu/Kannada: ~30 KB)
+const MAX_CHUNK_BYTE_SIZE = 30 * 1024; // 30 KiB
+const MAX_CONVEX_DOCUMENT_BYTES = 1024 * 1024; // 1 MiB
+const TARGET_CHUNK_CHARS = 10_000;
+
+function getUtf8ByteLength(str: string): number {
+  return Buffer.byteLength(str, "utf8");
+}
+
+function validateChunkSize(text: string): void {
+  const byteLength = getUtf8ByteLength(text);
+  if (byteLength > MAX_CHUNK_BYTE_SIZE) {
+    throw new Error(
+      `Chunk exceeds maximum UTF-8 byte size: ${byteLength} bytes > ${MAX_CHUNK_BYTE_SIZE} bytes (30 KiB)`,
+    );
+  }
+}
+
+// Atomically mark document processing as completed
+// Should only be called after all text chunks are persisted
+export const markDocumentProcessingCompleted = mutation({
+  args: {
+    documentId: v.id("documents"),
+    processingAttempt: v.number(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    if (document.processingStatus !== "processing") {
+      throw new Error(
+        `Document must be in "processing" status to mark as completed (current: ${document.processingStatus})`,
+      );
+    }
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    // Stale worker protection: verify processing attempt matches
+    if (document.processingAttempt !== args.processingAttempt) {
+      throw new Error(
+        `Stale worker detected: attempt ${args.processingAttempt} cannot complete document ${args.documentId} (current: ${document.processingAttempt})`,
+      );
+    }
+
+    // Verify all expected chunks are persisted (verify by documentId, version, and processingAttempt)
+    if (document.totalChunks !== undefined && document.totalChunks > 0) {
+      const actualChunks = await ctx.db
+        .query("document_texts")
+        .withIndex("by_document_version", (q: any) =>
+          q
+            .eq("documentId", args.documentId)
+            .eq("documentVersion", document.version)
+            .eq("processingAttempt", document.processingAttempt),
+        )
+        .collect();
+
+      if (actualChunks.length !== document.totalChunks) {
+        throw new Error(
+          `Chunk count mismatch: expected ${document.totalChunks}, found ${actualChunks.length}. All chunks must be persisted before completion.`,
+        );
+      }
+
+      // Verify chunk indexes are contiguous starting from 0
+      const sortedChunks = actualChunks.sort((a: any, b: any) => a.chunkIndex - b.chunkIndex);
+      for (let i = 0; i < sortedChunks.length; i++) {
+        if (sortedChunks[i].chunkIndex !== i) {
+          throw new Error(
+            `Chunk index gap or duplicate: expected index ${i}, found ${sortedChunks[i].chunkIndex}`,
+          );
+        }
+      }
+
+      // Verify all chunks belong to current attempt (stale worker protection)
+      for (const chunk of actualChunks) {
+        if (chunk.processingAttempt !== document.processingAttempt) {
+          throw new Error(
+            `Stale chunk detected: chunk belongs to attempt ${chunk.processingAttempt}, not current attempt ${document.processingAttempt}`,
+          );
+        }
+      }
+    }
+
+    await ctx.db.patch(args.documentId, {
+      processingStatus: "completed",
+      updatedAt: Date.now(),
+    });
+
+    // Schedule risk candidate generation after successful document processing
+    // Uses ctx.scheduler.runAfter for reliable, retried execution with internalMutation
+    await ctx.scheduler.runAfter(0, internal.riskInternal.generateRiskCandidatesInternalMutation, {
+      projectId: document.projectId,
+      maxCandidates: 10,
+      userAuthId: "system:document-risk-automation",
+    });
+
+    // Schedule entity extraction for Knowledge Graph integration
+    await ctx.scheduler.runAfter(1, internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
+      documentId: args.documentId,
+    });
+
+    return { success: true, documentId: args.documentId };
+  },
+});
+
+// Retry a failed document for processing
+// Increments processingAttempt to ensure monotonically increasing attempt IDs
+export const retryDocumentProcessing = mutation({
+  args: { documentId: v.id("documents") },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    if (document.processingStatus !== "failed") {
+      throw new Error(
+        'Only documents with "failed" status can be retried',
+      );
+    }
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel !== "owner") {
+      throw new Error("Unauthorized: Project owner access required for retry");
+    }
+
+    // Increment processingAttempt for retry - ensures monotonically increasing IDs
+    // This prevents stale workers from earlier attempts from writing to newer attempts
+    const newAttempt = (document.processingAttempt ?? 0) + 1;
+
+    await ctx.db.patch(args.documentId, {
+      processingStatus: "pending",
+      processingAttempt: newAttempt,
+      totalChunks: undefined,
+      updatedAt: Date.now(),
+    });
+
+    return { success: true, documentId: args.documentId, processingAttempt: newAttempt };
+  },
+});
+
+// Get available document for processing (for worker polling)
+// Returns the next pending document in the project
+export const getNextPendingDocument = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      args.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const document = await ctx.db
+      .query("documents")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) => q.eq("processingStatus", "pending"))
+      .limit(1)
+      .first();
+
+    return document;
+  },
+});
+
+// ============================================================
+// Extracted Text Storage - Chunk Persistence
+// ============================================================
+
+// Persist extracted text chunk with deduplication and stale worker protection
+// Uses documentId + chunkIndex + documentVersion as natural key for idempotency
+// Includes processingAttempt to prevent stale workers from writing to newer attempts
+export const storeDocumentTextChunk = mutation({
+  args: {
+    documentId: v.id("documents"),
+    chunkIndex: v.number(),
+    text: v.string(),
+    extractionMethod: v.union(
+      v.literal("pdf_extract"),
+      v.literal("txt_parse"),
+      v.literal("doc_parse"),
+      v.literal("docx_parse"),
+    ),
+    // Processing attempt must match document's current attempt (stale worker protection)
+    processingAttempt: v.number(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    if (document.processingStatus !== "processing") {
+      throw new Error(
+        'Document must be in "processing" status to store extracted text',
+      );
+    }
+
+    // Stale worker protection: reject if processing attempt doesn't match
+    if (document.processingAttempt !== args.processingAttempt) {
+      throw new Error(
+        `Stale processing attempt: document is at attempt ${document.processingAttempt}, request was for attempt ${args.processingAttempt}`,
+      );
+    }
+
+    // Validate chunk UTF-8 byte size (max 30 KiB for Telugu/Kannada safety)
+    validateChunkSize(args.text);
+
+    // Check for existing chunk (idempotency - query by documentId, version, attempt, and chunkIndex)
+    const existingChunk = await ctx.db
+      .query("document_texts")
+      .withIndex("by_document_version", (q: any) =>
+        q
+          .eq("documentId", args.documentId)
+          .eq("documentVersion", document.version)
+          .eq("processingAttempt", args.processingAttempt),
+      )
+      .filter((q: any) => q.eq("chunkIndex", args.chunkIndex))
+      .first();
+
+    if (existingChunk) {
+      // Chunk already exists - update it (idempotent)
+      await ctx.db.patch(existingChunk._id, {
+        text: args.text,
+        extractionMethod: args.extractionMethod,
+        extractedAt: Date.now(),
+      });
+      return { success: true, chunkId: existingChunk._id, updated: true };
+    }
+
+    // Create new chunk - includes processingAttempt for isolation
+    const now = Date.now();
+    const chunkId = await ctx.db.insert("document_texts", {
+      documentId: args.documentId,
+      projectId: document.projectId,
+      documentVersion: document.version,
+      processingAttempt: args.processingAttempt,
+      chunkIndex: args.chunkIndex,
+      text: args.text,
+      extractionMethod: args.extractionMethod,
+      extractedAt: now,
+    });
+
+    return { success: true, chunkId, updated: false };
+  },
+});
+
+// Get all text chunks for a document version (reconstructs full text)
+// Optionally filters by processingAttempt for isolation
+export const getDocumentTextChunks = query({
+  args: {
+    documentId: v.id("documents"),
+    documentVersion: v.optional(v.number()),
+    processingAttempt: v.optional(v.number()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const version = args.documentVersion ?? document.version;
+    const attempt = args.processingAttempt ?? document.processingAttempt;
+
+    const chunks = await ctx.db
+      .query("document_texts")
+      .withIndex("by_document_version", (q: any) =>
+        q
+          .eq("documentId", args.documentId)
+          .eq("documentVersion", version)
+          .eq("processingAttempt", attempt),
+      )
+      .order("asc", (q: any) => q.field("chunkIndex"))
+      .collect();
+
+    return chunks;
+  },
+});
+
+// Get reconstructed full text for a document (chunks concatenated)
+export const getDocumentExtractedText = query({
+  args: {
+    documentId: v.id("documents"),
+    documentVersion: v.optional(v.number()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const version = args.documentVersion ?? document.version;
+
+    const chunks = await ctx.db
+      .query("document_texts")
+      .withIndex("by_document_version", (q: any) =>
+        q.eq("documentId", args.documentId).eq("documentVersion", version),
+      )
+      .order("asc", (q: any) => q.field("chunkIndex"))
+      .collect();
+
+    const fullText = chunks.map((c: any) => c.text).join("\n");
+
+    return {
+      documentId: args.documentId,
+      version,
+      chunkCount: chunks.length,
+      totalText: fullText,
+    };
+  },
+});
+
+// Get chunk count for a document version
+export const getDocumentTextChunkCount = query({
+  args: {
+    documentId: v.id("documents"),
+    documentVersion: v.optional(v.number()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq("_id", args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const version = args.documentVersion ?? document.version;
+
+    const chunks = await ctx.db
+      .query("document_texts")
+      .withIndex("by_document_version", (q: any) =>
+        q.eq("documentId", args.documentId).eq("documentVersion", version),
+      )
+      .collect();
+    const count = chunks.length;
+
+    return { documentId: args.documentId, version, chunkCount: count };
+  },
+});
+
+// ============================================================
+// Entity Extraction HTTP Endpoint
+// ============================================================
+
+/**
+ * HTTP endpoint for entity extraction from document text chunks.
+ * Can be called by document processing workers to extract entities
+ * and populate the Knowledge Graph.
+ *
+ * Requires authentication - the caller must have project access.
+ *
+ * POST /api/documents/{documentId}/extract-entities
+ * Body: { minConfidence?: number }
+ */
+export const extractEntitiesHandler = httpAction(async (ctx: any, request: Request) => {
+  const url = new URL(request.url);
+  const documentId = url.pathname.split("/").pop();
+
+  if (!documentId) {
+    return new Response(JSON.stringify({ error: "Document ID required in path" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Authentication check - require valid session
+  const user = await checkUserAuthorized(ctx);
+  if (!user) {
+    return new Response(JSON.stringify({ error: "Authentication required" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Verify user has project access via the document
+  const document = await ctx.db
+    .query("documents")
+    .filter((q: any) => q.eq("_id", documentId))
+    .first();
+
+  if (!document) {
+    return new Response(JSON.stringify({ error: "Document not found" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const accessLevel = await checkProjectAccess(ctx, document.projectId, user);
+  if (accessLevel === "none") {
+    return new Response(JSON.stringify({ error: "Unauthorized: Project access required" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Extract minConfidence from query params (for future use)
+  const minConfidence = url.searchParams.get("minConfidence");
+
+  try {
+    const result = await ctx.runMutation(internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
+      documentId: documentId as any,
+    });
+
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    const message = (e as Error).message;
+    const status = message.includes("Unauthorized") ? 401 :
+                   message.includes("not found") ? 404 :
+                   message.includes("for entity extraction") ? 400 : 500;
+
+    return new Response(JSON.stringify({ error: message }), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
 });

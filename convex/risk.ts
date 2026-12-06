@@ -1,7 +1,16 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalAction } from "./_generated/server";
 import { authComponent } from "./auth";
+import { internal } from "./_generated/api";
+import {
+  checkUserAuthorized,
+  checkUserProjectRole,
+  computeInherentRiskScore,
+  getRiskLevelFromScore,
+  generateRiskCandidatesInternal,
+  validateGraphEntities,
+} from "./riskInternal";
 
 type AppUser = {
   authId: string;
@@ -71,50 +80,6 @@ type _EvidenceVerificationStatus = "verified" | "unverified";
 type _EvidenceRelevance = "primary" | "supporting";
 type _EvidenceStrength = "verified" | "unverified";
 
-async function getCurrentAppUser(ctx: unknown): Promise<AppUser | null> {
-  const db = (ctx as any).db;
-  const betterAuthUser = await authComponent.safeGetAuthUser(ctx as any);
-  if (!betterAuthUser) return null;
-  const userRecord = betterAuthUser as { _id: string };
-  const user = await db
-    .query("user")
-    .withIndex("authId", (q: { eq: (key: string, value: string) => unknown }) =>
-      q.eq("authId", userRecord._id),
-    )
-    .first();
-  return user ?? null;
-}
-
-async function checkUserAuthorized(ctx: unknown): Promise<AppUser> {
-  const user = await getCurrentAppUser(ctx);
-  if (!user) throw new Error("Not authenticated");
-  if (user.isBlocked) throw new Error("Account is blocked");
-  return user;
-}
-
-async function checkUserProjectRole(
-  ctx: unknown,
-  projectId: string,
-  currentUser: AppUser,
-): Promise<"owner" | "editor" | "viewer" | "none"> {
-  const db = (ctx as any).db;
-
-  const project = await db.get(projectId);
-  if (!project) throw new Error("Project not found");
-
-  if (project.ownerId === currentUser.authId) return "owner";
-
-  const membership = (await db
-    .query("project_members")
-    .withIndex("project_user", (q: any) =>
-      q.eq("projectId", projectId).eq("userId", currentUser.authId),
-    )
-    .first()) as { role: "owner" | "editor" | "viewer" } | null;
-
-  if (!membership) return "none";
-  return membership.role;
-}
-
 function _isViewer(
   accessLevel: "owner" | "editor" | "viewer" | "none",
 ): boolean {
@@ -125,21 +90,6 @@ function _canMutate(
   accessLevel: "owner" | "editor" | "viewer" | "none",
 ): boolean {
   return accessLevel === "owner" || accessLevel === "editor";
-}
-
-function computeInherentRiskScore(
-  likelihood: Likelihood,
-  impact: Impact,
-  exposure: Exposure,
-): number {
-  return likelihood * impact * exposure;
-}
-
-function getRiskLevelFromScore(score: number): RiskLevel {
-  if (score >= 81) return "critical";
-  if (score >= 61) return "high";
-  if (score >= 21) return "medium";
-  return "low";
 }
 
 function _parseScaleValue(value: number | undefined): number {
@@ -378,14 +328,22 @@ export const identifyRisk = mutation({
     let verificationStatus: "verified" | "unverified" = "unverified";
 
     if (args.evidenceRef.toString().startsWith("documents")) {
-      // Check for explicit verification, not processing status
-      if (evidenceRecord?.verificationStatus === "verified") {
+      // Check for explicit verification in evidence_verifications table, not processing status
+      const verificationRecord = await ctx.db
+        .query("evidence_verifications")
+        .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", args.evidenceRef))
+        .first();
+      if (verificationRecord) {
         evidenceStrength = "verified";
         verificationStatus = "verified";
       }
     } else if (args.evidenceRef.toString().startsWith("citizen_feedback")) {
-      // Check for explicit verification, not human review status
-      if (evidenceRecord?.verificationStatus === "verified") {
+      // Check for explicit verification in evidence_verifications table, not human review status
+      const verificationRecord = await ctx.db
+        .query("evidence_verifications")
+        .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", args.evidenceRef))
+        .first();
+      if (verificationRecord) {
         evidenceStrength = "verified";
         verificationStatus = "verified";
       }
@@ -1257,6 +1215,14 @@ export const rejectMitigation = mutation({
       throw new Error("Unauthorized: Viewer cannot reject mitigation");
     }
 
+    // State machine: only proposed or approved mitigations can be rejected.
+    // Implemented and already-rejected mitigations are terminal states.
+    if (mitigation.status !== "proposed" && mitigation.status !== "approved") {
+      throw new Error(
+        `Cannot reject a mitigation with status '${mitigation.status}'. Only proposed or approved mitigations can be rejected.`,
+      );
+    }
+
     const now = Date.now();
 
     await ctx.db.patch(args.mitigationId, {
@@ -1653,6 +1619,953 @@ export const assessResidualRisk = mutation({
       residualRiskEvidenceRefs,
       assessmentNotes,
       assessmentHistoryId,
+    };
+  },
+});
+
+export const generateRiskCandidates = mutation({
+  args: {
+    projectId: v.id("projects"),
+    maxCandidates: v.optional(v.number()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    if (accessLevel === "viewer") {
+      throw new Error("Unauthorized: Viewer cannot generate risk candidates");
+    }
+
+    return await generateRiskCandidatesInternal(ctx, args.projectId, currentUser, args.maxCandidates);
+  },
+});
+
+// Create risk candidate from grouped citizen concern
+// This allows officials to explicitly create risks from citizen feedback
+export const createRiskCandidateFromFeedback = mutation({
+  args: {
+    projectId: v.id("projects"),
+    title: v.string(),
+    description: v.string(),
+    category: v.union(
+      v.literal("environmental"),
+      v.literal("social"),
+      v.literal("technical"),
+      v.literal("financial"),
+      v.literal("legal"),
+    ),
+    entityId: v.optional(v.id("graph_entities")),
+    stakeholderId: v.optional(v.id("graph_entities")),
+    locationId: v.optional(v.id("graph_entities")),
+    feedbackIds: v.array(v.id("citizen_feedback")),
+    likelihood: v.optional(
+      v.union(
+        v.literal(1),
+        v.literal(2),
+        v.literal(3),
+        v.literal(4),
+        v.literal(5),
+      ),
+    ),
+    impact: v.optional(
+      v.union(
+        v.literal(1),
+        v.literal(2),
+        v.literal(3),
+        v.literal(4),
+        v.literal(5),
+      ),
+    ),
+    exposure: v.optional(
+      v.union(
+        v.literal(1),
+        v.literal(2),
+        v.literal(3),
+        v.literal(4),
+        v.literal(5),
+      ),
+    ),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    if (accessLevel === "viewer") {
+      throw new Error("Unauthorized: Viewer cannot create risk candidates");
+    }
+
+    if (args.feedbackIds.length === 0) {
+      throw new Error("At least one feedback ID must be provided");
+    }
+
+    // Validate all feedback belongs to the project and get the first one for evidence
+    const now = Date.now();
+    const feedbackRecords: any[] = [];
+
+    for (const feedbackId of args.feedbackIds) {
+      const feedback = await ctx.db.get("citizen_feedback", feedbackId);
+      if (!feedback) {
+        throw new Error(`Feedback ${feedbackId} not found`);
+      }
+      if (feedback.projectId !== args.projectId) {
+        throw new Error(`Feedback ${feedbackId} does not belong to this project`);
+      }
+      feedbackRecords.push(feedback);
+    }
+
+    // Validate graph entities if provided
+    await validateGraphEntities(ctx, args.projectId, args.entityId, args.stakeholderId, args.locationId);
+
+    // Calculate inherent risk score
+    const likelihood = args.likelihood as Likelihood | undefined;
+    const impact = args.impact as Impact | undefined;
+    const exposure = args.exposure as Exposure | undefined;
+
+    let inherentRiskScore: number | null;
+    let riskLevel: RiskLevel | "INSUFFICIENT_DATA" = "low";
+
+    if (likelihood === undefined || impact === undefined || exposure === undefined) {
+      inherentRiskScore = null;
+      riskLevel = "INSUFFICIENT_DATA";
+    } else {
+      inherentRiskScore = computeInherentRiskScore(likelihood, impact, exposure);
+      riskLevel = getRiskLevelFromScore(inherentRiskScore);
+    }
+
+    // Derive deduplication key from feedback for duplicate prevention
+    // Use the first feedback's IDs and categories to create a deterministic key
+    const firstFeedback = feedbackRecords[0];
+    const dedupKey = `${args.projectId}:${args.category}:${firstFeedback._id}`;
+
+    // Check for existing risk candidate with same key in audit trail notes
+    const existingRisks = await ctx.db
+      .query("risks")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect();
+
+    const duplicateRisk = existingRisks.find((r: any) => {
+      if (!r.auditTrail) return false;
+      return r.auditTrail.some((entry: any) => {
+        return entry.notes?.includes(`feedback_group:${dedupKey}`);
+      });
+    });
+
+    if (duplicateRisk) {
+      throw new Error(
+        `Risk candidate already exists for this feedback group. Existing risk ID: ${duplicateRisk._id}`,
+      );
+    }
+
+    // Create risk record
+    const riskId = await ctx.db.insert("risks", {
+      projectId: args.projectId,
+      entityId: args.entityId,
+      stakeholderId: args.stakeholderId,
+      locationId: args.locationId,
+      title: args.title,
+      description: args.description,
+      category: args.category,
+      likelihood,
+      impact,
+      exposure,
+      inherentRiskScore,
+      residualRiskScore: undefined,
+      riskLevel,
+      status: "PENDING_REVIEW",
+      auditTrail: [
+        {
+          action: "identified",
+          performedBy: currentUser.authId,
+          performedAt: now,
+          notes: args.notes
+            ? `Officially created from citizen concern group. Feedback group: ${dedupKey}. ${args.notes}`
+            : `Officially created from citizen concern group. Feedback group: ${dedupKey}`,
+        },
+      ],
+      createdBy: currentUser.authId,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Create evidence items with CITIZEN_VOICE provenance for each feedback
+    for (const feedback of feedbackRecords) {
+      await ctx.db.insert("evidence_items", {
+        riskId,
+        evidenceType: "CITIZEN_VOICE",
+        evidenceRef: feedback._id,
+        sourceEvidenceType: "reported_concern",
+        relevance: "primary",
+        evidenceStrength: "unverified",
+        verificationStatus: "unverified",
+        sourcePassage: feedback.content.slice(0, 500),
+        addedBy: currentUser.authId,
+        addedAt: now,
+      });
+    }
+
+    return {
+      riskId,
+      riskLevel,
+      inherentRiskScore,
+      feedbackCount: feedbackRecords.length,
+    };
+  },
+});
+
+// Unified Project Risk Intelligence Query - Aggregate all project intelligence
+type ProjectIntelligenceResult = {
+  projectId: string;
+  projectName: string;
+  projectStatus: any;
+  summary: {
+    totalRisks: number;
+    acceptedRisks: number;
+    pendingRisks: number;
+    unresolvedRisks: number;
+    scoredRisks: number;
+    insufficientDataRisks: number;
+    totalFeedbackAnalyzed: number;
+    unclassifiedNeedsReview: number;
+  };
+  categoryCounts: Record<string, number>;
+  risks: {
+    scored: any[];
+    insufficientData: any[];
+  };
+  concerns: {
+    totalFeedback: number;
+    totalUnclassified: number;
+    categoryCounts: { category: string; count: number }[];
+    groupedBy: { byLocation: { name: string; count: number; feedbackIds: string[] }[]; byStakeholder: { name: string; count: number; feedbackIds: string[] }[]; byInfrastructure: { name: string; count: number; feedbackIds: string[] }[] };
+    recurringConcerns: any[];
+  };
+  evidence: {
+    totalEvidenceItems: number;
+    verified: number;
+    unverified: number;
+    byType: {
+      DOCUMENTED: number;
+      CITIZEN_VOICE: number;
+      PATTERN_INFERRED: number;
+      HISTORICAL_ANALOG: number;
+    };
+  };
+  historicalAnalogs: {
+    count: number;
+    items: Array<{
+      _id: Id<"historical_evidence">;
+      title: string;
+      source: string;
+      relatedCategories: string[];
+      infrastructureTypes: string[];
+      date: string | null;
+      matchScore: number;
+      matchStrength: "strong" | "moderate" | "weak";
+      matchingAttributes: string[];
+      contributingFactors: { attribute: string; score: number; reasoning: string }[];
+      provenance: "HISTORICAL_ANALOG";
+      verificationStatus: "unverified";
+    }>;
+  };
+  mitigations: {
+    totalProposed: number;
+    totalApproved: number;
+    totalImplemented: number;
+  };
+};
+
+export const getProjectRiskIntelligence = query({
+  args: {
+    projectId: v.id("projects"),
+  },
+  handler: async (ctx: any, args: { projectId: string }): Promise<ProjectIntelligenceResult> => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const now = Date.now();
+
+    // Get project info
+    const project = await ctx.db.get("projects", args.projectId);
+    if (!project) throw new Error("Project not found");
+
+    // Get all risks with filtering
+    const allRisks = await ctx.db
+      .query("risks")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect() as any[];
+
+    // Separate by status and risk level
+    const acceptedRisks = allRisks.filter((r: any) => r.status === "ACCEPTED");
+    const pendingRisks = allRisks.filter((r: any) => r.status === "PENDING_REVIEW");
+    const unresolvedRisks = allRisks.filter((r: any) => r.status === "UNRESOLVED");
+
+    // Get scored vs unscored
+    const scoredRisks = allRisks.filter((r: any) => r.inherentRiskScore !== null);
+    const insufficientDataRisks = allRisks.filter((r: any) => r.inherentRiskScore === null);
+
+    // Get evidence with verification status
+    // Query evidence via risks (no by_project index on evidence_items)
+    const allEvidenceItems: any[] = [];
+    const seenEvidenceIds = new Set<string>();
+    for (const risk of allRisks) {
+      const riskEvidence = await ctx.db
+        .query("evidence_items")
+        .withIndex("by_risk", (q: any) => q.eq("riskId", risk._id))
+        .collect();
+      for (const ev of riskEvidence) {
+        if (!seenEvidenceIds.has(ev._id)) {
+          seenEvidenceIds.add(ev._id);
+          allEvidenceItems.push(ev);
+        }
+      }
+    }
+
+    const verifiedEvidence = allEvidenceItems.filter((e: any) => e.verificationStatus === "verified");
+    const unverifiedEvidence = allEvidenceItems.filter((e: any) => e.verificationStatus === "unverified");
+
+    // Get historical analogs that are related to this project
+    const historicalCases = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) => q.eq(q.field("relationshipType"), "RELATED_TO"))
+      .collect() as any[];
+
+    const analogs = [];
+    for (const rel of historicalCases) {
+      if (rel.targetType === "historical_case") {
+        const historical = await ctx.db.get("historical_evidence", rel.targetId);
+        if (!historical) continue;
+
+        // Parse the source passage for matching rationale
+        let rationale: any = {};
+        try {
+          if (rel.sourcePassage) {
+            rationale = JSON.parse(rel.sourcePassage);
+          }
+        } catch {
+          // If parsing fails, use defaults
+        }
+
+        analogs.push({
+          _id: historical._id,
+          title: historical.title,
+          source: historical.source,
+          relatedCategories: historical.relatedCategories || [],
+          infrastructureTypes: historical.infrastructureTypes || [],
+          date: historical.date,
+          matchScore: rationale.matchScore || rel.confidence || 0,
+          matchStrength: rationale.matchStrength || "moderate",
+          matchingAttributes: rationale.matchingAttributes || [],
+          contributingFactors: rationale.contributingFactors || [],
+          provenance: "HISTORICAL_ANALOG",
+          verificationStatus: "unverified",
+        });
+      }
+    }
+
+    // Get citizen concerns summary - inline the query logic to avoid circular dependency issues
+    const feedback = await ctx.db
+      .query("citizen_feedback")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) => q.eq(q.field("processingStatus"), "completed"))
+      .collect() as any[];
+
+    // Group by category
+    const byCategory: Record<string, any[]> = {};
+    const categories = ["environmental", "social", "technical", "financial", "legal", "unclassified"];
+    for (const item of feedback) {
+      if (!item.category) continue;
+      if (!byCategory[item.category]) {
+        byCategory[item.category] = [];
+      }
+      byCategory[item.category].push(item);
+    }
+
+    const categoryCounts: { category: string; count: number }[] = [];
+    for (const cat of categories) {
+      const items = byCategory[cat] || [];
+      if (items.length > 0) {
+        categoryCounts.push({ category: cat, count: items.length });
+      }
+    }
+
+    // Get unclassified feedback
+    const unclassifiedItems = feedback.filter((i: any) => !i.category || i.category === "unclassified");
+
+    // Build grouped concerns result
+    const groupedConcerns: any = {
+      projectId: args.projectId,
+      totalFeedback: feedback.length,
+      totalUnclassified: unclassifiedItems.length,
+      categoryCounts,
+      entityGroupings: {
+        byLocation: [],
+        byStakeholder: [],
+        byInfrastructure: [],
+      },
+      recurringConcerns: [],
+      concerns: [],
+    };
+
+    // Get mitigations summary - query all and filter by related risks
+    const allMitigations = await ctx.db
+      .query("risk_mitigations")
+      .collect();
+
+    // Filter mitigations to only those for this project's risks
+    const riskIds = allRisks.map((r: any) => r._id);
+    const projectMitigations = allMitigations.filter((m: any) => riskIds.includes(m.riskId));
+
+    const proposedMitigations = projectMitigations.filter((m: any) => m.status === "proposed");
+    const approvedMitigations = projectMitigations.filter((m: any) => m.status === "approved");
+    const implementedMitigations = projectMitigations.filter((m: any) => m.status === "implemented");
+
+    // Risk count by category
+    const riskCategoryCounts: Record<string, number> = {
+      environmental: 0,
+      social: 0,
+      technical: 0,
+      financial: 0,
+      legal: 0,
+    };
+    for (const risk of allRisks) {
+      const cat = risk.category as string;
+      if (riskCategoryCounts[cat] !== undefined) {
+        riskCategoryCounts[cat]++;
+      }
+    }
+
+    // Calculate totals
+    const totalFeedback = groupedConcerns.totalFeedback as number;
+    const totalUnclassified = groupedConcerns.totalUnclassified as number;
+    const totalRisks = allRisks.length;
+
+    return {
+      projectId: args.projectId,
+      projectName: project.name,
+      projectStatus: project.status,
+      summary: {
+        totalRisks,
+        acceptedRisks: acceptedRisks.length,
+        pendingRisks: pendingRisks.length,
+        unresolvedRisks: unresolvedRisks.length,
+        scoredRisks: scoredRisks.length,
+        insufficientDataRisks: insufficientDataRisks.length,
+        totalFeedbackAnalyzed: totalFeedback,
+        unclassifiedNeedsReview: totalUnclassified,
+      },
+      categoryCounts: riskCategoryCounts,
+      risks: {
+        scored: scoredRisks.map((r: any) => ({
+          _id: r._id,
+          title: r.title,
+          description: r.description,
+          category: r.category,
+          riskLevel: r.riskLevel,
+          inherentRiskScore: r.inherentRiskScore,
+          likelihood: r.likelihood,
+          impact: r.impact,
+          exposure: r.exposure,
+          status: r.status,
+          residualRiskScore: r.residualRiskScore,
+          residualRiskAssessment: r.residualRiskAssessment,
+          createdAt: r.createdAt,
+        })),
+        insufficientData: insufficientDataRisks.map((r: any) => ({
+          _id: r._id,
+          title: r.title,
+          description: r.description,
+          category: r.category,
+          riskLevel: r.riskLevel,
+          inherentRiskScore: r.inherentRiskScore,
+          createdAt: r.createdAt,
+        })),
+      },
+      concerns: {
+        totalFeedback: totalFeedback,
+        totalUnclassified: totalUnclassified,
+        categoryCounts: groupedConcerns.categoryCounts,
+        groupedBy: groupedConcerns.entityGroupings,
+        recurringConcerns: groupedConcerns.recurringConcerns.slice(0, 10),
+      },
+      evidence: {
+        totalEvidenceItems: allEvidenceItems.length,
+        verified: verifiedEvidence.length,
+        unverified: unverifiedEvidence.length,
+        byType: {
+          DOCUMENTED: allEvidenceItems.filter((e: any) => e.evidenceType === "DOCUMENTED").length,
+          CITIZEN_VOICE: allEvidenceItems.filter((e: any) => e.evidenceType === "CITIZEN_VOICE").length,
+          PATTERN_INFERRED: allEvidenceItems.filter((e: any) => e.evidenceType === "PATTERN_INFERRED").length,
+          HISTORICAL_ANALOG: allEvidenceItems.filter((e: any) => e.evidenceType === "HISTORICAL_ANALOG").length,
+        },
+      },
+      historicalAnalogs: {
+        count: analogs.length,
+        items: analogs.map((a: any) => ({
+          _id: a?._id,
+          title: a?.title,
+          source: a?.source,
+          relatedCategories: a?.relatedCategories || [],
+          infrastructureTypes: a?.infrastructureTypes || [],
+          date: a?.date,
+          matchScore: a?.matchScore || 0,
+          matchStrength: a?.matchStrength || "moderate",
+          matchingAttributes: a?.matchingAttributes || [],
+          contributingFactors: a?.contributingFactors || [],
+          provenance: a?.provenance || "HISTORICAL_ANALOG",
+          verificationStatus: a?.verificationStatus || "unverified",
+        })),
+      },
+      mitigations: {
+        totalProposed: proposedMitigations.length,
+        totalApproved: approvedMitigations.length,
+        totalImplemented: implementedMitigations.length,
+      },
+    };
+  },
+});
+
+/**
+ * Historical analogue matching thresholds and weights
+ * Strong match: score >= 0.7 (high attribute overlap)
+ * Moderate match: score >= 0.4 (some attribute overlap)
+ * Weak match: score >= 0.2 (minimal attribute overlap)
+ */
+const MATCH_THRESHOLDS = {
+  STRONG: 0.7,
+  MODERATE: 0.4,
+  WEAK: 0.2,
+} as const;
+
+const ATTRIBUTE_WEIGHTS = {
+  state: 0.15,
+  infrastructureTypes: 0.25,
+  relatedCategories: 0.20,
+  date: 0.10,
+  costMagnitude: 0.15,
+  durationYears: 0.15,
+} as const;
+
+type MatchStrength = "strong" | "moderate" | "weak";
+
+interface HistoricalMatchResult {
+  historicalId: Id<"historical_evidence">;
+  matchScore: number;
+  matchStrength: MatchStrength;
+  matchingAttributes: string[];
+  contributingFactors: {
+    attribute: string;
+    score: number;
+    reasoning: string;
+  }[];
+}
+
+/**
+ * Compute similarity score between a current project and historical evidence
+ * Uses only attributes actually available in both records.
+ */
+function computeHistoricalMatchScore(
+  project: any,
+  historical: any,
+): HistoricalMatchResult {
+  const matchingAttributes: string[] = [];
+  const contributingFactors: { attribute: string; score: number; reasoning: string }[] = [];
+  let totalScore = 0;
+
+  // Match on state/location
+  if (project.state && historical.source.includes(project.state)) {
+    const score = ATTRIBUTE_WEIGHTS.state;
+    totalScore += score;
+    matchingAttributes.push("state");
+    contributingFactors.push({
+      attribute: "state",
+      score,
+      reasoning: `Both project and historical record reference ${project.state}`,
+    });
+  }
+
+  // Match on infrastructure types
+  if (project.infrastructureTypes && historical.infrastructureTypes) {
+    const projectTypes = Array.isArray(project.infrastructureTypes)
+      ? project.infrastructureTypes
+      : [project.infrastructureTypes];
+    const historicalTypes = historical.infrastructureTypes || [];
+    const overlap = projectTypes.filter((t: string) =>
+      historicalTypes.includes(t),
+    );
+
+    if (overlap.length > 0) {
+      const typeScore = (overlap.length / projectTypes.length) * ATTRIBUTE_WEIGHTS.infrastructureTypes;
+      totalScore += typeScore;
+      matchingAttributes.push("infrastructureTypes");
+      contributingFactors.push({
+        attribute: "infrastructureTypes",
+        score: typeScore,
+        reasoning: `Matching types: ${overlap.join(", ")}`,
+      });
+    }
+  }
+
+  // Match on categories
+  if (project.category && historical.relatedCategories) {
+    const categories = Array.isArray(project.category)
+      ? project.category
+      : [project.category];
+    const historicalCats = historical.relatedCategories || [];
+    const catOverlap = categories.filter((c: string) =>
+      historicalCats.includes(c),
+    );
+
+    if (catOverlap.length > 0) {
+      const catScore = (catOverlap.length / categories.length) * ATTRIBUTE_WEIGHTS.relatedCategories;
+      totalScore += catScore;
+      matchingAttributes.push("relatedCategories");
+      contributingFactors.push({
+        attribute: "relatedCategories",
+        score: catScore,
+        reasoning: `Matching categories: ${catOverlap.join(", ")}`,
+      });
+    }
+  }
+
+  // Match on date range (within 5 years)
+  if (project.startDate && historical.date) {
+    const projDate = new Date(project.startDate);
+    const histDate = new Date(historical.date);
+    const diffYears = Math.abs(projDate.getFullYear() - histDate.getFullYear());
+
+    if (diffYears <= 5) {
+      const dateScore = (1 - diffYears / 10) * ATTRIBUTE_WEIGHTS.date;
+      totalScore += dateScore;
+      matchingAttributes.push("date");
+      contributingFactors.push({
+        attribute: "date",
+        score: dateScore,
+        reasoning: `Historical project from ${historical.date}, within 5 years`,
+      });
+    }
+  }
+
+  // Estimate cost magnitude match (both in crores)
+  if (project.estimatedCost && historical.content.includes("Cost")) {
+    const projectCost = typeof project.estimatedCost === "number"
+      ? project.estimatedCost
+      : parseFloat(project.estimatedCost) || 0;
+
+    const costMatch = historical.content.match(/Cost.*?Rs\.?\s*([\d,.]+)/i);
+    if (costMatch) {
+      const histCost = parseFloat(costMatch[1].replace(/[,.]/g, "")) / 1000000; // Convert to crores
+      if (histCost > 0) {
+        const ratio = Math.min(projectCost, histCost) / Math.max(projectCost, histCost);
+        const costScore = ratio * ATTRIBUTE_WEIGHTS.costMagnitude;
+        totalScore += costScore;
+        matchingAttributes.push("costMagnitude");
+        contributingFactors.push({
+          attribute: "costMagnitude",
+          score: costScore,
+          reasoning: `Cost ratio similarity: ${(ratio * 100).toFixed(1)}%`,
+        });
+      }
+    }
+  }
+
+  // Match on duration (within 3 years)
+  if (project.durationYears && historical.content.includes("Completion")) {
+    const projDuration = typeof project.durationYears === "number"
+      ? project.durationYears
+      : parseFloat(project.durationYears) || 0;
+
+    const durationMatch = historical.content.match(/(\d+)\s*(year|yr|month)/i);
+    if (durationMatch) {
+      const histDuration = parseInt(durationMatch[1], 10);
+      const diffYears = Math.abs(projDuration - histDuration);
+
+      if (diffYears <= 3) {
+        const durationScore = (1 - diffYears / 6) * ATTRIBUTE_WEIGHTS.durationYears;
+        totalScore += durationScore;
+        matchingAttributes.push("durationYears");
+        contributingFactors.push({
+          attribute: "durationYears",
+          score: durationScore,
+          reasoning: `Duration similarity: ${histDuration} years`,
+        });
+      }
+    }
+  }
+
+  // Determine match strength
+  let matchStrength: MatchStrength = "weak";
+  if (totalScore >= MATCH_THRESHOLDS.STRONG) {
+    matchStrength = "strong";
+  } else if (totalScore >= MATCH_THRESHOLDS.MODERATE) {
+    matchStrength = "moderate";
+  } else if (totalScore >= MATCH_THRESHOLDS.WEAK) {
+    matchStrength = "weak";
+  } else {
+    totalScore = 0;
+  }
+
+  return {
+    historicalId: historical._id as Id<"historical_evidence">,
+    matchScore: Math.round(totalScore * 100) / 100,
+    matchStrength,
+    matchingAttributes,
+    contributingFactors,
+  };
+}
+
+/**
+ * Find historical analogues that match a current infrastructure project.
+ * Uses deterministic matching based on available attributes.
+ */
+export const findHistoricalAnalogues = query({
+  args: {
+    projectId: v.id("projects"),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx: any, args: { projectId: string; limit?: number }) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const project = await ctx.db.get("projects", args.projectId);
+    if (!project) throw new Error("Project not found");
+
+    // Get all historical evidence records
+    const allHistorical = await ctx.db
+      .query("historical_evidence")
+      .collect() as any[];
+
+    // Get existing relationships to avoid duplicates
+    const existingRelationships = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) => q.eq(q.field("targetType"), "historical_case"))
+      .collect();
+
+    const existingHistoricalIds = new Set(
+      existingRelationships.map((r: any) => r.targetId),
+    );
+
+    // Match against all historical records
+    const matches = allHistorical
+      .map((historical) => {
+        const match = computeHistoricalMatchScore(project, historical);
+        return {
+          ...match,
+          historical,
+        };
+      })
+      .filter((m) => m.matchScore >= MATCH_THRESHOLDS.WEAK && !existingHistoricalIds.has(m.historicalId))
+      .sort((a, b) => b.matchScore - a.matchScore)
+      .slice(0, args.limit ?? 10);
+
+    // Explicitly report when historical evidence is missing entirely,
+    // so officials can distinguish "no evidence ingested" from "nothing matched".
+    const totalAvailable = allHistorical.length;
+    const alreadyLinked = existingHistoricalIds.size;
+    let missingHistoricalEvidence: string | undefined;
+    if (totalAvailable === 0) {
+      missingHistoricalEvidence =
+        "No historical evidence has been ingested. Run PAIMANA ingestion before requesting analogues.";
+    } else if (matches.length === 0) {
+      missingHistoricalEvidence = alreadyLinked === totalAvailable
+        ? `All ${totalAvailable} available historical records are already linked to this project.`
+        : `${totalAvailable} historical records exist but none matched this project above the weak threshold (${MATCH_THRESHOLDS.WEAK}).`;
+    }
+
+    return {
+      projectId: args.projectId,
+      projectName: project.name,
+      matches,
+      totalAvailableHistoricalRecords: totalAvailable,
+      alreadyLinkedHistoricalRecords: alreadyLinked,
+      missingHistoricalEvidence,
+    };
+  },
+});
+
+/**
+ * Create RELATED_TO relationship between a current project and historical evidence.
+ * Validates both entities exist and prevents duplicate relationships.
+ * Historical evidence cannot verify current-project risks (preserved as unverified).
+ */
+export const createHistoricalRelationship = mutation({
+  args: {
+    projectId: v.id("projects"),
+    historicalEvidenceId: v.id("historical_evidence"),
+    matchScore: v.number(),
+    matchStrength: v.union(v.literal("strong"), v.literal("moderate"), v.literal("weak")),
+    matchingAttributes: v.optional(v.array(v.string())),
+    contributingFactors: v.optional(v.array(v.object({
+      attribute: v.string(),
+      score: v.number(),
+      reasoning: v.string(),
+    }))),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+
+    if (accessLevel !== "owner" && accessLevel !== "editor") {
+      throw new Error("Unauthorized: Project owner or editor access required");
+    }
+
+    // Verify project exists
+    const project = await ctx.db.get("projects", args.projectId);
+    if (!project) throw new Error("Project not found");
+
+    // Verify historical evidence exists
+    const historical = await ctx.db.get("historical_evidence", args.historicalEvidenceId);
+    if (!historical) throw new Error("Historical evidence not found");
+
+    // Check for duplicate relationship
+    const existing = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) =>
+        q.eq(q.field("relationshipType"), "RELATED_TO")
+          .eq(q.field("targetType"), "historical_case")
+          .eq(q.field("targetId"), args.historicalEvidenceId),
+      )
+      .first();
+
+    if (existing) {
+      throw new Error("Relationship already exists between this project and historical evidence");
+    }
+
+    // Validate match score is in expected range
+    if (args.matchScore < 0 || args.matchScore > 1) {
+      throw new Error("Match score must be between 0 and 1");
+    }
+
+    const now = Date.now();
+
+    // Build relationship rationale
+    const rationale = {
+      matchScore: args.matchScore,
+      matchStrength: args.matchStrength,
+      matchingAttributes: args.matchingAttributes || [],
+      contributingFactors: args.contributingFactors || [],
+      sourceProject: project.name,
+      historicalRecord: historical.title,
+      notes: args.notes,
+    };
+
+    // Create relationship
+    const relationshipId = ctx.db.insert("graph_relationships", {
+      projectId: args.projectId,
+      sourceType: "project",
+      sourceId: args.projectId,
+      targetType: "historical_case",
+      targetId: args.historicalEvidenceId,
+      relationshipType: "RELATED_TO",
+      evidenceRef: args.historicalEvidenceId,
+      evidenceType: "unverified_hypothesis",
+      sourcePassage: JSON.stringify(rationale),
+      confidence: args.matchScore,
+      createdAt: now,
+      createdBy: currentUser.authId,
+    });
+
+    return {
+      relationshipId,
+      historicalEvidenceId: args.historicalEvidenceId,
+      matchScore: args.matchScore,
+      matchStrength: args.matchStrength,
+    };
+  },
+});
+
+/**
+ * Get all historical analogues linked to a project via RELATED_TO relationships.
+ * Includes matching rationale and provenance.
+ */
+export const getHistoricalAnalogues = query({
+  args: {
+    projectId: v.id("projects"),
+  },
+  handler: async (ctx: any, args: { projectId: string }) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    // Get project
+    const project = await ctx.db.get("projects", args.projectId);
+    if (!project) throw new Error("Project not found");
+
+    // Get RELATED_TO relationships to historical evidence
+    const relationships = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) => q.eq(q.field("relationshipType"), "RELATED_TO"))
+      .collect() as any[];
+
+    const analogues = [];
+
+    for (const rel of relationships) {
+      if (rel.targetType === "historical_case") {
+        const historical = await ctx.db.get("historical_evidence", rel.targetId);
+        if (!historical) continue;
+
+        // Parse the source passage for rationale
+        let rationale: any = {};
+        try {
+          if (rel.sourcePassage) {
+            rationale = JSON.parse(rel.sourcePassage);
+          }
+        } catch {
+          // If parsing fails, use defaults
+        }
+
+        analogues.push({
+          _id: historical._id,
+          title: historical.title,
+          source: historical.source,
+          content: historical.content,
+          relatedCategories: historical.relatedCategories || [],
+          infrastructureTypes: historical.infrastructureTypes || [],
+          date: historical.date,
+          fetchedAt: historical.fetchedAt,
+          relationship: {
+            _id: rel._id,
+            matchScore: rationale.matchScore || rel.confidence || 0,
+            matchStrength: rationale.matchStrength || "moderate",
+            matchingAttributes: rationale.matchingAttributes || [],
+            contributingFactors: rationale.contributingFactors || [],
+            rationale: rationale,
+          },
+          provenance: "HISTORICAL_ANALOG",
+          verificationStatus: "unverified",
+        });
+      }
+    }
+
+    return {
+      projectId: args.projectId,
+      projectName: project.name,
+      analogues,
+      count: analogues.length,
     };
   },
 });

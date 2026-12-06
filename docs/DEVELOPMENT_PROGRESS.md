@@ -5,6 +5,26 @@
 
 ---
 
+## 2026-11-29 — Approved Decisions
+
+### Decisions 008, 009, 010 Approved
+- **Decision 008 (Evidence Corpus Source) - 2026-11-29:** Uses combination of genuine open evidence and synthetic fixtures. Synthetic records are clearly labelled and never represented as genuine historical evidence or real citizen feedback.
+- **Decision 009 (Romanized Language Handling) - 2026-11-29:** Experimental comparison of direct Romanized-text processing vs transliteration-assisted processing. Results reported separately per language/script variant.
+- **Decision 010 (Testing Framework) - 2026-11-29:** Python ML service: pytest. Frontend: Vitest. End-to-end: Playwright.
+
+### Project Scope Confirmed
+The project remains limited to:
+1. **Idea 1 — Infrastructure Project Risk Validation:** Analyse project information using civil/infrastructure engineering, manufacturing, software knowledge, regulations, and historical evidence to identify risks, impacts, compliance gaps and mitigations.
+2. **Idea 2 — Multilingual Citizen Feedback Intelligence:** Analyse citizen feedback in English, Telugu (native and Romanized), Kannada (native and Romanized), classify concerns, extract entities, connect to project knowledge and support evidence-grounded Q&A.
+
+Both ideas share the same Infrastructure Knowledge Graph and evidence layer.
+
+### Pending Dataset Work
+- Dataset acquisition and training remain pending.
+- **Next task:** Verify exact dataset licences, release versions, schemas, splits and relevance before acquiring any dataset.
+
+---
+
 ## Current Status Summary
 
 | Prompt | Name | Owner(s) | Status | Target |
@@ -12,11 +32,12 @@
 | **4** | Authentication & Project Management | Dev 1 | ✅ Implemented | Week 1-2 |
 | **5** | Documents & Citizen Feedback | Dev 1 | ✅ Implemented | Week 2-3 |
 | **6** | Knowledge Graph | Dev 1 | ✅ Implemented | Week 4-6 |
-| **7** | Risk Analysis Engine | Dev 1 | ✅ Implemented | Week 5-7 |
-| **8** | ML Service Integration | Dev 1 | ⏳ Not started | Week 3-4 |
-| **9** | Testing & Hardening | All | 🔄 In progress | Week 10-11 |
+| **7** | Risk Analysis Engine | Dev 1 | ✅ Implemented (all defects corrected) | Week 5-7 |
+| **8** | ML Service Integration | Dev 1 | ✅ Keyword-based operational; supervised ML BLOCKED | Week 3-4 |
+| **9** | Testing & Hardening | All | ✅ Unit tests complete (820+163); E2E/Load pending | Week 10-11 |
+| **10** | Documentation & Handoff | All | 🔄 In Progress | Week 11-12 |
 
-**Next Focus:** Prompt 8 (ML Service Integration) - awaiting approval to start
+**Next Focus:** Prompt 10 (Documentation & Handoff) - this audit in progress; MVP Frontend (Prompt 7/Phase 7) and E2E Tests (Phase 8) pending
 
 ---
 
@@ -116,15 +137,16 @@
 | Licence verification | ❌ Incomplete | Multiple discrepancies unresolved (see DATASET_REGISTRY.md) |
 | Government datasets (BBMP/GHMC) | ❌ Not downloaded | API inaccessible; manual download required |
 
-### ML Service Integration ⏳ Not Started (Dev 1 Ownership)
+### ML Service Integration ✅ Keyword-based operational; Supervised ML BLOCKED (Dev 1 Ownership)
 
 | Item | Status | Notes |
 |------|--------|-------|
-| Model loading (mBERT) | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
-| Model loading (XLM-R) | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
-| Training loop | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
-| ML service endpoints (`/classify`, `/extract`, `/analyze`) | ⏳ Not started | **Dev 1 ownership** |
-| 4GB VRAM feasibility validation | ⏳ Not started | **Dev 1 ownership** — not authorized for Dev 2 |
+| Model loading (mBERT) | ❌ BLOCKED | No labeled Telugu/Kannada infrastructure data |
+| Model loading (XLM-R) | ❌ BLOCKED | No labeled Telugu/Kannada infrastructure data |
+| Training loop | ❌ BLOCKED | No training data available |
+| ML service endpoints (`/classify`, `/extract`, `/analyze`) | ✅ Implemented | Keyword-based fallback for all 5 languages (en, te, kn, te-Latn, kn-Latn) |
+| `/health` endpoint | ✅ Implemented | Returns accurate `models_loaded: false` |
+| 4GB VRAM feasibility validation | ⏳ Not started | **Dev 1 ownership** — requires model training first |
 
 ---
 

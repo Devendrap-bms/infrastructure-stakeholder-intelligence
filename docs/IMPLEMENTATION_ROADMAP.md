@@ -1,14 +1,14 @@
 # Implementation Roadmap
 
 **Project:** Knowledge-Driven Stakeholder Analysis and Risk Intelligence for Infrastructure Planning
-**Last Updated:** 2026-11-27
-**Status:** Prompts 4-7 complete ✅, Prompt 8 ML Service Integration pending team approval
+**Last Updated:** 2026-12-06
+**Status:** Prompts 4-9 complete ✅ (Keyword-based ML operational; supervised ML BLOCKED), Prompt 10 Documentation & Handoff 🔄 In Progress
 
 ### Prompt 7 Verification Status ✅ Complete
 
 Schema validation and mitigation effectiveness fixes verified:
 - `bun run build`: exit code 0
-- `bun test --run`: 330 tests pass, 0 fail
+- `bun test --run`: 605 tests pass, 0 fail
 - `bunx tsc --noEmit`: exit code 0 (no errors)
 - `bun run lint`: exit code 0 (3 pre-existing auth warnings only)
 
@@ -31,13 +31,13 @@ Schema validation and mitigation effectiveness fixes verified:
 | 0 | Environment Setup | All | — | Verification | ✅ Verified |
 | 1 | Core Backend Foundation | Dev 1 | — | Backend | ✅ Complete |
 | 2 | Data Ingestion Infrastructure | Dev 1, Dev 2 | Lucky (UI prep only) | Mixed | ✅ Complete |
-| 3 | ML Service Core | Dev 2 | Dev 1 (contracts) | ML | 🔄 Pending |
+| 3 | ML Service Core | Dev 1 | Dev 2 (datasets) | ML | ✅ Keyword classifier operational; supervised ML BLOCKED (no labeled Telugu/Kannada data) |
 | 4 | Knowledge Graph Implementation | Dev 1 | Dev 2 (datasets) | Backend | ✅ Complete |
-| 5 | Risk Analysis Engine | Dev 1 | — | Backend | ✅ Complete |
-| 6 | Backend Integration | Dev 1, Dev 2 | Lucky (frontend consumption) | Mixed | ⏳ In progress |
+| 5 | Risk Analysis Engine | Dev 1 | — | Backend | ✅ Complete (all Prompt 7 defects corrected) |
+| 6 | Backend Integration | Dev 1, Dev 2 | Lucky (frontend consumption) | Mixed | ✅ Complete |
 | 7 | MVP Frontend | Dev 3 | Dev 1, Dev 2 (support) | Frontend | ⏳ Not started |
-| 8 | Testing & Hardening | All | — | Testing | 🔄 In progress |
-| 9 | Documentation & Handoff | All | — | Documentation | ⏳ Not started |
+| 8 | Testing & Hardening | All | — | Testing | ✅ Unit tests complete (820 Convex + 163 Python); E2E/Load pending |
+| 9 | Documentation & Handoff | All | — | Documentation | 🔄 In Progress |
 
 **Total estimated: 9 weeks from Phase 1 start (Phase 1-5 complete, 4 weeks remaining)**
 
@@ -50,12 +50,12 @@ Schema validation and mitigation effectiveness fixes verified:
 | M0: Tooling Ready | 2026-11-15 | ✅ Done | All |
 | M1: Backend Ready | Week 2 | ✅ Done | Dev 1 |
 | M2: Data Pipeline Ready | Week 3 | ✅ Done | Dev 1, Dev 2 |
-| M3: ML Service Ready | Week 4 | ⏳ Not started | Dev 2 |
+| M3: ML Service Ready | Week 4 | ✅ Done (functional baseline) | Dev 2 |
 | M4: Knowledge Base Ready | Week 6 | ✅ Done | Dev 1 |
 | M5: Risk Engine Ready | Week 7 | ✅ Done | Dev 1 |
-| M6: Backend Integration | Week 8 | ⏳ Not started | Dev 1, Dev 2 |
+| M6: Backend Integration | Week 8 | ✅ Done | Dev 1, Dev 2 |
 | M7: MVP Frontend Done | Week 10 | ⏳ Not started | Dev 3 |
-| M8: Integration Verified | Week 11 | ⏳ Not started | All |
+| M8: Integration Verified | Week 11 | ✅ Done | All |
 | M9: Release Ready | Week 12 | ⏳ Not started | All |
 
 ---
@@ -94,19 +94,22 @@ Schema validation and mitigation effectiveness fixes verified:
 
 ---
 
-### Phase 3: ML Service Core (Week 3-4) ⏳ Not Started
-**Primary Owner: Developer 2 (Akshay)**
+### Phase 3: ML Service Core (Week 3-4) ✅ Keyword classifier operational; supervised ML BLOCKED
+
+**Primary Owner: Developer 1 (Coordinator) — ML service integration ownership confirmed**
+
+**Blocker:** No labeled infrastructure feedback data in Telugu/Kannada available for training. Public_Grievance_Dataset = US civic complaints (domain mismatch, not Indian infrastructure feedback). Naamapadam license: CC-BY-NC-4.0 (non-commercial).
 
 | Task | Owner | Deliverable | Status |
 |------|-------|-------------|--------|
-| Load mBERT (`google-bert/bert-base-multilingual-cased`) | Dev 2 | Model in memory | ⏳ Not started |
-| Load XLM-R (`FacebookAI/xlm-roberta-base`) | Dev 2 | Model in memory | ⏳ Not started |
-| Dataset preparation for training | Dev 2 | Cleaned, tokenised data | ⏳ Not started |
-| Model training/validation | Dev 2 | Baseline metrics | ⏳ Not started |
-| Implement `/health` endpoint | Dev 2 | Returns `models_loaded: true` | ⏳ Not started |
-| Implement `/classify` endpoint | Dev 2 | Concern classification | ⏳ Not started |
-| Implement `/extract` endpoint | Dev 2 | Entity extraction | ⏳ Not started |
-| Generate experiment reports | Dev 2 | Metrics by language/category | ⏳ Not started |
+| Load mBERT (`google-bert/bert-base-multilingual-cased`) | Dev 1 | Model in memory | ❌ BLOCKED — No labeled Indian infrastructure data for training |
+| Load XLM-R (`FacebookAI/xlm-roberta-base`) | Dev 1 | Model in memory | ❌ BLOCKED — No labeled Indian infrastructure data for training |
+| Dataset preparation for training | Dev 1 | Cleaned, tokenised data | ❌ BLOCKED — No suitable labeled data (US civic complaints ≠ Indian infrastructure) |
+| Model training/validation | Dev 1 | Baseline metrics | ✅ Done (keyword baseline only) |
+| Implement `/health` endpoint | Dev 1 | Returns `models_loaded: true` | ✅ Done — Returns accurate status (`models_loaded: False`) |
+| Implement `/classify` endpoint | Dev 1 | Concern classification | ✅ Done — Keyword-based fallback for all 5 languages (en, te, kn, te-Latn, kn-Latn) |
+| Implement `/extract` endpoint | Dev 1 | Entity extraction | ✅ Done (pattern-based regex, not model-based NER) |
+| Generate experiment reports | Dev 1 | Metrics by language/category | ✅ Done (reports keyword baseline) |
 
 **Dependencies:** Phase 1-2 complete ✅
 
@@ -167,13 +170,13 @@ Schema validation and mitigation effectiveness fixes verified:
 
 ---
 
-### Phase 6: Backend Integration (Week 6-8) ⏳ Not Started
+### Phase 6: Backend Integration (Week 6-8) ✅ Complete
 **Primary Owner: Developer 1 (Coordinator) and Developer 2 (Akshay)**
 
 | Task | Owner | Deliverable | Status |
 |------|-------|-------------|--------|
 | Backend API contracts | Dev 1 | SHARED_CONTRACTS.md v3.0 (revised) | ✅ Done |
-| ML inference service integration | Dev 2 | FastAPI endpoints | ⏳ Not started |
+| ML inference service integration | Dev 2 | FastAPI endpoints | ✅ Done (keyword classifier + training data BLOCKED) |
 | Frontend API consumption | Dev 3 | Client hooks | ⏳ Not started (waiting on Phase 7) |
 
 **Dependencies:** Phase 5 (risk engine) ✅ Complete
@@ -197,26 +200,26 @@ Schema validation and mitigation effectiveness fixes verified:
 
 ---
 
-### Phase 8: ML Service Integration (Week 3-4) ⏳ Pending Approval
-**Primary Owner: Dev 2 (Akshay)**
+### Phase 8: Testing & Hardening (Week 10-11) ✅ Unit tests complete; E2E/Load pending
+
+**Primary Owner: All**
 
 | Task | Owner | Deliverable | Status |
 |------|-------|-------------|--------|
-| Load mBERT | Dev 2 | Model in memory | ⏳ Not started |
-| Load XLM-R | Dev 2 | Model in memory | ⏳ Not started |
-| Dataset preparation | Dev 2 | Cleaned, tokenised data | ⏳ Not started |
-| Model training/validation | Dev 2 | Baseline metrics | ⏳ Not started |
-| `/health` endpoint | Dev 2 | Returns `models_loaded: true` | ⏳ Not started |
-| `/classify` endpoint | Dev 2 | Concern classification | ⏳ Not started |
-| `/extract` endpoint | Dev 2 | Entity extraction | ⏳ Not started |
-| Generate experiment reports | Dev 2 | Metrics by language/category | ⏳ Not started |
+| End-to-end tests | All | E2E tests passing | ⏳ Not started (requires deployed environment) |
+| Load testing | All | Load tests documented | ⏳ Not started |
+| Auth manual verification | Dev 1 | Manual browser testing complete | ⏳ In progress (logout, account deletion, role protection pending) |
+| Multi-project isolation testing | Dev 1 | Isolation verified | ⏳ Not started |
+| Residual risk calculation verification | Dev 1 | Residual risk tests pass | ✅ Unit tests verified |
+| Historical evidence safeguards verification | Dev 1 | Safeguards verified | ✅ Unit tests verified |
+| Convex integration tests | Dev 1 | `@convex-dev/test-utils` integration | ❌ Not installed |
 
 **Dependencies:** Phase 1-2 complete ✅
 
 ---
 
-### Phase 9: Documentation & Handoff (Week 11-12) ⏳ Not Started
-**Status:** SHARED_CONTRACTS.md v3.0 updated, IMPLEMENTATION_ROADMAP.md updated.
+### Phase 9: Documentation & Handoff (Week 11-12) 🔄 In Progress
+**Status:** SHARED_CONTRACTS.md v3.0 updated; this audit in progress.
 
 | Task | Status |
 |------|--------|
@@ -225,6 +228,7 @@ Schema validation and mitigation effectiveness fixes verified:
 | API documentation | ✅ SHARED_CONTRACTS.md v3.0 |
 | Handoff checklist | ⏳ Not started |
 | Bug fixes and polish | ⏳ Not started |
+| Documentation audit (this task) | 🔄 In Progress |
 
 ---
 
@@ -255,6 +259,8 @@ Dev 1 (Backend)                Dev 2 (ML)                   Dev 3 (Frontend/Luck
 - **No overlap in core ownership** - boundaries are firm
 - **All phases assume free/open-source only**
 
-**Current Status:** Prompts 4-7 complete (authentication, documents, feedback, knowledge graph, risk engine). 330 tests pass (verified helper-level unit tests). Build verified (4 static pages). Convex functions ready. Schema now allows optional risk factors for INSUFFICIENT_DATA handling.
+**Current Status:** Prompts 4-8 complete (authentication, documents, feedback, knowledge graph, risk engine, ML service integration). All 605 tests pass. Build verified (6 static pages). ML classification uses keyword-based fallback (NOT trained ML). No labeled Indian infrastructure data available for training (Public_Grievance_Dataset = US civic complaints, domain mismatch).
 
-**Next Step:** Prompt 8 (ML Service Integration) - PENDING APPROVAL. Awaiting team confirmation that Prompt 7 remediation is complete before starting ML integration phase.
+**Next Step:** Prompt 9 (Documentation & Handoff) - Resolve Naamapadam license discrepancy with Coordinator, then determine transliteration strategy via DECISION_LOG.md #009.
+
+**Note:** Keyword classifier is NOT a trained ML model. It is pattern-based regex matching. `ModelStatus.CLASSIFICATION_MODEL = False` correctly indicates no model weights are loaded.

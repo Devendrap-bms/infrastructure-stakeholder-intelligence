@@ -1,0 +1,530 @@
+import { v } from "convex/values";
+import { query, internalQuery, mutation, internalMutation } from "./_generated/server";
+import { authComponent } from "./auth";
+import { internal } from "./_generated/api";
+
+type AppUser = {
+  authId: string;
+  name: string;
+  email: string;
+  role: "analyst" | "planner" | "admin";
+  verificationStatus: "unverified" | "verified";
+  isBlocked: boolean;
+  registrationCompleted: boolean;
+  createdAt: number;
+};
+
+async function getCurrentAppUser(ctx: unknown): Promise<AppUser | null> {
+  const db = (ctx as any).db;
+  const betterAuthUser = await authComponent.safeGetAuthUser(ctx as any);
+  if (!betterAuthUser) return null;
+  const userRecord = betterAuthUser as { _id: string };
+  const user = await db
+    .query("user")
+    .withIndex("authId", (q: { eq: (key: string, value: string) => unknown }) =>
+      q.eq("authId", userRecord._id),
+    )
+    .first();
+  return user ?? null;
+}
+
+async function checkUserAuthorized(ctx: unknown): Promise<AppUser> {
+  const user = await getCurrentAppUser(ctx);
+  if (!user) throw new Error("Not authenticated");
+  if (user.isBlocked) throw new Error("Account is blocked");
+  if (!user.registrationCompleted) throw new Error("Account not registered");
+  return user;
+}
+
+async function checkProjectAccess(
+  ctx: unknown,
+  projectId: string,
+  currentUser: AppUser,
+): Promise<"owner" | "member" | "none"> {
+  const db = (ctx as any).db;
+  const project = await db.get(projectId);
+  if (!project) throw new Error("Project not found");
+  if (project.ownerId === currentUser.authId) return "owner";
+  const membership = (await db
+    .query("project_members")
+    .withIndex("project_user", (q: any) =>
+      q.eq("projectId", projectId).eq("userId", currentUser.authId),
+    )
+    .first()) as any;
+  return membership ? "member" : "none";
+}
+
+type SupportedLanguage = "en" | "te" | "te-Latn" | "kn" | "kn-Latn";
+
+function detectLanguage(text: string): SupportedLanguage {
+  const teluguUnicode = /[ఀ-౿]/;
+  const kannadaUnicode = /[ಀ-೿]/;
+  if (teluguUnicode.test(text)) return "te";
+  if (kannadaUnicode.test(text)) return "kn";
+
+  const textLower = text.toLowerCase();
+  const romanizedTeKeywords = [
+    "neeku", "nenu", "nannu", "neelu", "nee", "anu", "adhi",
+    "telisindhane", "teli", "tala", "talaka", "talaatlu", "telaatlu",
+    "prakaram", "vaatambara", "vyarthalu", "kachcha", "ganda",
+    "neeru", "vaayu", "kharchu", "budget", "invois", "darvu", "sambandu",
+    "raaste", "maalai", "kaavu", "saath", "velu",
+  ];
+  const romanizedKnKeywords = [
+    "nenage", "nanage", "nanne", "nelu", "neelu",
+    "mana", "beku", "halu", "handu", "sukku",
+    "prakasa", "vikaasha", "vyartha", "kachcha", "sada",
+    "neeri", "balu", "mannu", "raste", "taalu",
+    "balebaruttadane", "vattutu", "bechchu", "baage", "belli",
+    "manchu", "belaku", "dina", "hara", "korbu",
+  ];
+  const knUniquePatterns = [
+    "nenage", "balebaruttadane", "nanage", "prakasa", "vikaasha",
+    "sukku", "belaku", "vattutu", "bechchu", "baage", "manchu",
+  ];
+  for (const kw of knUniquePatterns) {
+    if (textLower.includes(kw)) return "kn-Latn";
+  }
+  for (const kw of romanizedTeKeywords) {
+    if (textLower.includes(kw)) return "te-Latn";
+  }
+  for (const kw of romanizedKnKeywords) {
+    if (textLower.includes(kw)) return "kn-Latn";
+  }
+  return "en";
+}
+
+type EvidenceProvenance = "DOCUMENTED" | "CITIZEN_VOICE" | "HISTORICAL_ANALOG" | "PATTERN_INFERRED";
+
+interface SourceReference {
+  type: "document" | "feedback" | "historical_evidence" | "entity" | "relationship";
+  id: string;
+  projectId?: string;
+  title?: string;
+  passage?: string;
+  provenance: EvidenceProvenance;
+  verificationStatus: "unverified" | "verified";
+  isHistorical: boolean;
+}
+
+interface AnswerSegment {
+  text: string;
+  classification: "documented_fact" | "citizen_concern" | "historical_analogy" | "unsupported";
+  sources: SourceReference[];
+}
+
+interface QAResponse {
+  question: string;
+  detectedLanguage: SupportedLanguage;
+  answer: AnswerSegment[];
+  insufficientEvidence: boolean;
+  insufficientEvidenceReason?: string;
+  projectId: string;
+}
+
+function classifyQuestion(
+  question: string,
+): { intent: string; entities: string[]; categories: string[] } {
+  const q = question.toLowerCase();
+  const entities: string[] = [];
+  const categories: string[] = [];
+
+  const isQuestion = q.includes("what") || q.includes("which") || q.includes("who") || q.includes("where") ||
+    q.includes("are there") || q.includes("is there") || q.includes("do ") || q.includes("does ") ||
+    q.includes("how") || q.includes("why") || q.includes("when") || q.includes("are ") || q.includes("is ");
+
+  if (isQuestion) {
+    if (q.includes("risk") || q.includes("danger") || q.includes("hazard")) {
+      entities.push("risk");
+      categories.push("risk_assessment");
+    }
+    if (q.includes("mitigation") || q.includes("measure") || q.includes("solution")) {
+      entities.push("mitigation");
+      categories.push("risk_mitigation");
+    }
+    if (q.includes("impact") || q.includes("effect") || q.includes("consequence")) {
+      entities.push("impact");
+      categories.push("impact_analysis");
+    }
+    if (q.includes("activity") || q.includes("construction") || q.includes("work")) {
+      entities.push("activity");
+      categories.push("project_activity");
+    }
+    if (q.includes("stakeholder") || q.includes("community") || q.includes("people")) {
+      entities.push("stakeholder");
+      categories.push("stakeholder_engagement");
+    }
+    if (q.includes("document") || q.includes("report") || q.includes("eia") || q.includes("sia")) {
+      entities.push("document");
+      categories.push("document_retrieval");
+    }
+    if (q.includes("history") || q.includes("past") || q.includes("previous") || q.includes("similar") || q.includes("historical")) {
+      entities.push("historical_case");
+      categories.push("historical_analogy");
+    }
+    if (q.includes("concern") || q.includes("complaint") || q.includes("feedback") || q.includes("grievance")) {
+      entities.push("citizen_feedback");
+      categories.push("citizen_concern");
+    }
+  }
+
+  return { intent: "question_answering", entities, categories };
+}
+
+async function retrieveDocumentPassages(
+  ctx: any,
+  projectId: string,
+  keywords: string[],
+  limit = 10,
+): Promise<SourceReference[]> {
+  const db = ctx.db;
+  const documents = await db
+    .query("documents")
+    .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
+    .collect();
+
+  const results: SourceReference[] = [];
+  for (const doc of documents) {
+    if (doc.processingStatus !== "completed" || !doc.totalChunks) continue;
+    const chunks = await db
+      .query("document_texts")
+      .withIndex("by_document_version", (q: any) =>
+        q.eq("documentId", doc._id).eq("documentVersion", doc.version),
+      )
+      .order("asc", (q: any) => q.field("chunkIndex"))
+      .collect();
+
+    for (const chunk of chunks) {
+      const chunkLower = chunk.text.toLowerCase();
+      const matches = keywords.filter((k) => chunkLower.includes(k.toLowerCase()));
+      if (matches.length > 0) {
+        results.push({
+          type: "document",
+          id: doc._id,
+          projectId: doc.projectId,
+          title: doc.metadata?.title || doc.fileName,
+          passage: chunk.text.slice(0, 500),
+          provenance: "DOCUMENTED",
+          verificationStatus: doc.verificationStatus,
+          isHistorical: false,
+        });
+        if (results.length >= limit) return results;
+      }
+    }
+  }
+  return results;
+}
+
+async function retrieveCitizenFeedback(
+  ctx: any,
+  projectId: string,
+  keywords: string[],
+  limit = 10,
+): Promise<SourceReference[]> {
+  const db = ctx.db;
+  const feedback = await db
+    .query("citizen_feedback")
+    .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
+    .collect();
+
+  const results: SourceReference[] = [];
+  for (const fb of feedback) {
+    if (fb.classificationStatus !== "completed") continue;
+    const contentLower = fb.content.toLowerCase();
+    const matches = keywords.filter((k) => contentLower.includes(k.toLowerCase()));
+    if (matches.length > 0) {
+      results.push({
+        type: "feedback",
+        id: fb._id,
+        projectId: fb.projectId,
+        passage: fb.content.slice(0, 500),
+        provenance: "CITIZEN_VOICE",
+        verificationStatus: fb.verificationStatus,
+        isHistorical: false,
+      });
+      if (results.length >= limit) return results;
+    }
+  }
+  return results;
+}
+
+async function retrieveHistoricalEvidence(
+  ctx: any,
+  categories: string[],
+  infrastructureTypes: string[],
+  limit = 5,
+): Promise<SourceReference[]> {
+  const db = ctx.db;
+  const allEvidence = await db.query("historical_evidence").collect();
+
+  const filtered = allEvidence.filter((e: any) => {
+    const catMatch = categories.length === 0 || e.relatedCategories?.some((c: string) => categories.includes(c));
+    const infraMatch = infrastructureTypes.length === 0 || e.infrastructureTypes?.some((i: string) => infrastructureTypes.includes(i));
+    return catMatch && infraMatch;
+  });
+
+  filtered.sort((a: any, b: any) => b.fetchedAt - a.fetchedAt);
+
+  return filtered.slice(0, limit).map((e: any) => ({
+    type: "historical_evidence",
+    id: e._id,
+    title: e.title,
+    passage: e.content.slice(0, 500),
+    provenance: "HISTORICAL_ANALOG",
+    verificationStatus: "unverified" as const,
+    isHistorical: true,
+  }));
+}
+
+async function retrieveKnowledgeGraphEntities(
+  ctx: any,
+  projectId: string,
+  entityTypes: string[],
+  limit = 10,
+): Promise<SourceReference[]> {
+  const db = ctx.db;
+  const entities = await db
+    .query("graph_entities")
+    .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
+    .collect();
+
+  const filtered = entityTypes.length === 0
+    ? entities
+    : entities.filter((e: any) => entityTypes.includes(e.entityType));
+
+  return filtered.slice(0, limit).map((e: any) => ({
+    type: "entity",
+    id: e._id,
+    projectId: e.projectId,
+    title: e.name,
+    passage: e.description,
+    provenance: "PATTERN_INFERRED",
+    verificationStatus: "unverified" as const,
+    isHistorical: false,
+  }));
+}
+
+async function retrieveEntityRelationships(
+  ctx: any,
+  projectId: string,
+  limit = 10,
+): Promise<SourceReference[]> {
+  const db = ctx.db;
+  const relationships = await db
+    .query("graph_relationships")
+    .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
+    .collect();
+
+  return relationships.slice(0, limit).map((r: any) => ({
+    type: "relationship",
+    id: r._id,
+    projectId: r.projectId,
+    title: `${r.relationshipType}: ${r.sourceType}:${r.sourceId} -> ${r.targetType}:${r.targetId}`,
+    passage: r.sourcePassage,
+    provenance: "PATTERN_INFERRED",
+    verificationStatus: "unverified" as const,
+    isHistorical: false,
+  }));
+}
+
+function buildAnswer(
+  question: string,
+  docSources: SourceReference[],
+  feedbackSources: SourceReference[],
+  historicalSources: SourceReference[],
+  entitySources: SourceReference[],
+  relationshipSources: SourceReference[],
+  detectedLanguage: SupportedLanguage,
+): { answer: AnswerSegment[]; insufficientEvidence: boolean; reason?: string } {
+  const segments: AnswerSegment[] = [];
+  let hasAnySource = false;
+
+  if (docSources.length > 0) {
+    hasAnySource = true;
+    const passages = docSources.map((s) => s.passage).join("\n---\n");
+    segments.push({
+      text: `Based on project documents: ${passages}`,
+      classification: "documented_fact",
+      sources: docSources,
+    });
+  }
+
+  if (feedbackSources.length > 0) {
+    hasAnySource = true;
+    const passages = feedbackSources.map((s) => s.passage).join("\n---\n");
+    segments.push({
+      text: `Citizen concerns raised: ${passages}`,
+      classification: "citizen_concern",
+      sources: feedbackSources,
+    });
+  }
+
+  if (entitySources.length > 0 || relationshipSources.length > 0) {
+    hasAnySource = true;
+    const entityText = entitySources.map((e) => `${e.title}: ${e.passage}`).join("; ");
+    const relText = relationshipSources.map((r) => r.title).join("; ");
+    segments.push({
+      text: `Knowledge Graph context — Entities: ${entityText || "none"}. Relationships: ${relText || "none"}.`,
+      classification: "documented_fact",
+      sources: [...entitySources, ...relationshipSources],
+    });
+  }
+
+  if (historicalSources.length > 0) {
+    hasAnySource = true;
+    const passages = historicalSources.map((s) => s.passage).join("\n---\n");
+    segments.push({
+      text: `Historical analogy (NOT proof of current conditions): ${passages}`,
+      classification: "historical_analogy",
+      sources: historicalSources,
+    });
+  }
+
+  if (!hasAnySource) {
+    return {
+      answer: [{
+        text: "Insufficient evidence to answer this question. No relevant documents, citizen feedback, historical cases, or knowledge graph entities found for this project.",
+        classification: "unsupported",
+        sources: [],
+      }],
+      insufficientEvidence: true,
+      reason: "No matching evidence found across documents, citizen feedback, historical evidence, or knowledge graph for the given project.",
+    };
+  }
+
+  return { answer: segments, insufficientEvidence: false };
+}
+
+export const askCitizenQuestion = query({
+  args: {
+    projectId: v.id("projects"),
+    question: v.string(),
+    language: v.optional(v.union(
+      v.literal("en"),
+      v.literal("te"),
+      v.literal("te-Latn"),
+      v.literal("kn"),
+      v.literal("kn-Latn"),
+    )),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkProjectAccess(ctx, args.projectId, currentUser);
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const detectedLanguage = args.language ?? detectLanguage(args.question);
+    const { intent, entities, categories } = classifyQuestion(args.question);
+
+    const keywords = [
+      ...entities,
+      ...categories,
+      ...args.question.toLowerCase().split(/\s+/).filter((w: string) => w.length > 3),
+    ];
+
+    const [docSources, feedbackSources, historicalSources, entitySources, relationshipSources] = await Promise.all([
+      retrieveDocumentPassages(ctx, args.projectId, keywords),
+      retrieveCitizenFeedback(ctx, args.projectId, keywords),
+      retrieveHistoricalEvidence(ctx, categories, entities),
+      retrieveKnowledgeGraphEntities(ctx, args.projectId, entities),
+      retrieveEntityRelationships(ctx, args.projectId),
+    ]);
+
+    const { answer, insufficientEvidence, reason } = buildAnswer(
+      args.question,
+      docSources,
+      feedbackSources,
+      historicalSources,
+      entitySources,
+      relationshipSources,
+      detectedLanguage,
+    );
+
+    return {
+      question: args.question,
+      detectedLanguage,
+      answer,
+      insufficientEvidence,
+      insufficientEvidenceReason: reason,
+      projectId: args.projectId,
+    } as QAResponse;
+  },
+});
+
+export const askCitizenQuestionInternal = internalQuery({
+  args: {
+    projectId: v.id("projects"),
+    question: v.string(),
+    language: v.optional(v.union(
+      v.literal("en"),
+      v.literal("te"),
+      v.literal("te-Latn"),
+      v.literal("kn"),
+      v.literal("kn-Latn"),
+    )),
+    userAuthId: v.string(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.authId !== args.userAuthId) {
+      throw new Error("Unauthorized: User mismatch");
+    }
+    const accessLevel = await checkProjectAccess(ctx, args.projectId, currentUser);
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const detectedLanguage = args.language ?? detectLanguage(args.question);
+    const { intent, entities, categories } = classifyQuestion(args.question);
+
+    const keywords = [
+      ...entities,
+      ...categories,
+      ...args.question.toLowerCase().split(/\s+/).filter((w: string) => w.length > 3),
+    ];
+
+    const [docSources, feedbackSources, historicalSources, entitySources, relationshipSources] = await Promise.all([
+      retrieveDocumentPassages(ctx, args.projectId, keywords),
+      retrieveCitizenFeedback(ctx, args.projectId, keywords),
+      retrieveHistoricalEvidence(ctx, categories, entities),
+      retrieveKnowledgeGraphEntities(ctx, args.projectId, entities),
+      retrieveEntityRelationships(ctx, args.projectId),
+    ]);
+
+    const { answer, insufficientEvidence, reason } = buildAnswer(
+      args.question,
+      docSources,
+      feedbackSources,
+      historicalSources,
+      entitySources,
+      relationshipSources,
+      detectedLanguage,
+    );
+
+    return {
+      question: args.question,
+      detectedLanguage,
+      answer,
+      insufficientEvidence,
+      insufficientEvidenceReason: reason,
+      projectId: args.projectId,
+    } as QAResponse;
+  },
+});
+
+export const getQASupportedLanguages = query({
+  args: {},
+  handler: async () => {
+    return {
+      languages: ["en", "te", "te-Latn", "kn", "kn-Latn"] as SupportedLanguage[],
+      descriptions: {
+        en: "English",
+        te: "Telugu (native script)",
+        "te-Latn": "Telugu (Latin script / Romanized)",
+        kn: "Kannada (native script)",
+        "kn-Latn": "Kannada (Latin script / Romanized)",
+      },
+    };
+  },
+});

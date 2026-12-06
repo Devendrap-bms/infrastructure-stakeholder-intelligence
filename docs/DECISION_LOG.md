@@ -142,10 +142,10 @@ This document tracks all architectural decisions, unresolved questions, and bloc
 ---
 
 ### 008: Evidence Corpus Source
-- **Date:** 2026-11-22
-- **Status:** ⏳ Pending Coordinator Approval
+- **Date:** 2026-11-29
+- **Status:** ✅ Decided
 - **Participants:** Dev 1, Dev 2 (Akshay)
-- **Decision:** TBD
+- **Decision:** Combination of genuine open evidence and synthetic fixtures. Synthetic records are clearly labelled and never represented as genuine historical evidence or real citizen feedback.
 - **Rationale:** Historical evidence needed for Phase 4 knowledge graph; must be free/open-source only
 - **Options:**
 
@@ -167,10 +167,10 @@ This document tracks all architectural decisions, unresolved questions, and bloc
 ---
 
 ### 009: Romanized Language Handling
-- **Date:** 2026-11-22
-- **Status:** ⏳ Pending Coordinator Approval
+- **Date:** 2026-11-29
+- **Status:** ✅ Decided
 - **Participants:** Dev 2 (Akshay), Dev 1
-- **Decision:** TBD
+- **Decision:** Experimentally compare direct Romanized-text processing with transliteration-assisted processing. Results reported separately per language/script variant.
 - **Rationale:** Romanized Telugu/Kannada users may type in Latin script; performance unknown
 - **Options:**
 
@@ -192,10 +192,10 @@ This document tracks all architectural decisions, unresolved questions, and bloc
 ---
 
 ### 010: Testing Framework Selection
-- **Date:** 2026-11-22
-- **Status:** ⏳ Pending Coordinator Approval
+- **Date:** 2026-11-29
+- **Status:** ✅ Decided
 - **Participants:** Dev 3 (Lucky), All
-- **Decision:** TBD
+- **Decision:** pytest for Python, Vitest for frontend, Playwright for end-to-end testing.
 - **Rationale:** Need unit tests, E2E tests (Phase 8); must integrate with existing stack
 - **Options:**
 

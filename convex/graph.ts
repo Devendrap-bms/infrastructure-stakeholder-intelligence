@@ -622,6 +622,64 @@ export const getHistoricalCases = query({
   },
 });
 
+// Get historical cases grouped by category for concern prioritization
+export const getHistoricalCasesByCategory = query({
+  args: {
+    projectId: v.id("projects"),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      args.projectId,
+      currentUser,
+    );
+
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    // Find historical cases with related categories
+    const relationships = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect();
+
+    // Group by category
+    const categoryMap = new Map<string, any[]>();
+
+    for (const rel of relationships) {
+      if (rel.relationshipType === "RELATED_TO" && rel.targetType === "historical_case") {
+        const historicalId = rel.targetId;
+        const historical = await ctx.db.get("historical_evidence", historicalId);
+
+        if (historical && historical.relatedCategories) {
+          for (const cat of historical.relatedCategories) {
+            if (!categoryMap.has(cat)) {
+              categoryMap.set(cat, []);
+            }
+            categoryMap.get(cat)!.push({
+              _id: historical._id,
+              title: historical.title,
+              source: historical.source,
+              relatedCategories: historical.relatedCategories,
+              infrastructureTypes: historical.infrastructureTypes,
+              date: historical.date,
+              evidenceRef: historicalId,
+              relationshipId: rel._id,
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      byCategory: Object.fromEntries(categoryMap),
+      categories: Array.from(categoryMap.keys()),
+    };
+  },
+});
+
 export const deleteEntity = mutation({
   args: { entityId: v.id("graph_entities") },
   handler: async (ctx: any, args) => {
