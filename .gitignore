@@ -41,3 +41,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local PAIMANA source files
+/ml-service/data/external/paimana/raw/PAIMANA_October_2026.pdf
+/ml-service/data/external/paimana/processed/PAIMANA_October_2026_raw.txt
+/tmp/paimana_payload.json
+
+# Local dataset backups
+/ml-service/data/classification/english/backup/
