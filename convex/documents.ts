@@ -1,6 +1,7 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, httpAction } from "./_generated/server";
 import { authComponent } from "./auth";
+import { internal } from "./_generated/api";
 
 // File size limits
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
@@ -212,6 +213,7 @@ export const storeDocument = mutation({
       uploadStatus: "completed",
       processingStatus: "pending",
       processingAttempt: 0,
+      entityExtractionStatus: "pending",
       totalChunks: undefined,
       uploadedBy: currentUser.authId,
       uploadedAt: now,
@@ -307,6 +309,7 @@ export const uploadDocument = mutation({
       uploadStatus: "completed",
       processingStatus: "pending",
       processingAttempt: 0,
+      entityExtractionStatus: "pending",
       totalChunks: undefined,
       uploadedBy: currentUser.authId,
       uploadedAt: now,
@@ -740,6 +743,19 @@ export const markDocumentProcessingCompleted = mutation({
       updatedAt: Date.now(),
     });
 
+    // Schedule risk candidate generation after successful document processing
+    // Uses ctx.scheduler.runAfter for reliable, retried execution with internalMutation
+    await ctx.scheduler.runAfter(0, internal.riskInternal.generateRiskCandidatesInternalMutation, {
+      projectId: document.projectId,
+      maxCandidates: 10,
+      userAuthId: "system:document-risk-automation",
+    });
+
+    // Schedule entity extraction for Knowledge Graph integration
+    await ctx.scheduler.runAfter(1, internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
+      documentId: args.documentId,
+    });
+
     return { success: true, documentId: args.documentId };
   },
 });
@@ -1038,4 +1054,84 @@ export const getDocumentTextChunkCount = query({
 
     return { documentId: args.documentId, version, chunkCount: count };
   },
+});
+
+// ============================================================
+// Entity Extraction HTTP Endpoint
+// ============================================================
+
+/**
+ * HTTP endpoint for entity extraction from document text chunks.
+ * Can be called by document processing workers to extract entities
+ * and populate the Knowledge Graph.
+ *
+ * Requires authentication - the caller must have project access.
+ *
+ * POST /api/documents/{documentId}/extract-entities
+ * Body: { minConfidence?: number }
+ */
+export const extractEntitiesHandler = httpAction(async (ctx: any, request: Request) => {
+  const url = new URL(request.url);
+  const documentId = url.pathname.split("/").pop();
+
+  if (!documentId) {
+    return new Response(JSON.stringify({ error: "Document ID required in path" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Authentication check - require valid session
+  const user = await checkUserAuthorized(ctx);
+  if (!user) {
+    return new Response(JSON.stringify({ error: "Authentication required" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Verify user has project access via the document
+  const document = await ctx.db
+    .query("documents")
+    .filter((q: any) => q.eq("_id", documentId))
+    .first();
+
+  if (!document) {
+    return new Response(JSON.stringify({ error: "Document not found" }), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const accessLevel = await checkProjectAccess(ctx, document.projectId, user);
+  if (accessLevel === "none") {
+    return new Response(JSON.stringify({ error: "Unauthorized: Project access required" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // Extract minConfidence from query params (for future use)
+  const minConfidence = url.searchParams.get("minConfidence");
+
+  try {
+    const result = await ctx.runMutation(internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
+      documentId: documentId as any,
+    });
+
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    const message = (e as Error).message;
+    const status = message.includes("Unauthorized") ? 401 :
+                   message.includes("not found") ? 404 :
+                   message.includes("for entity extraction") ? 400 : 500;
+
+    return new Response(JSON.stringify({ error: message }), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
 });

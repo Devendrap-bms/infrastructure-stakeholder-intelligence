@@ -10,10 +10,17 @@
 
 import type * as auth from "../auth.js";
 import type * as citizen_feedback from "../citizen_feedback.js";
+import type * as citizen_qa from "../citizen_qa.js";
+import type * as cron from "../cron.js";
+import type * as document_kb_integration from "../document_kb_integration.js";
 import type * as documents from "../documents.js";
 import type * as graph from "../graph.js";
 import type * as health from "../health.js";
+import type * as historicalEvidence from "../historicalEvidence.js";
 import type * as http from "../http.js";
+import type * as ml_service from "../ml_service.js";
+import type * as prioritization from "../prioritization.js";
+import type * as prioritization_helpers from "../prioritization_helpers.js";
 import type * as projects from "../projects.js";
 import type * as risk from "../risk.js";
 import type * as riskInternal from "../riskInternal.js";
@@ -28,10 +35,17 @@ import type {
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   citizen_feedback: typeof citizen_feedback;
+  citizen_qa: typeof citizen_qa;
+  cron: typeof cron;
+  document_kb_integration: typeof document_kb_integration;
   documents: typeof documents;
   graph: typeof graph;
   health: typeof health;
+  historicalEvidence: typeof historicalEvidence;
   http: typeof http;
+  ml_service: typeof ml_service;
+  prioritization: typeof prioritization;
+  prioritization_helpers: typeof prioritization_helpers;
   projects: typeof projects;
   risk: typeof risk;
   riskInternal: typeof riskInternal;

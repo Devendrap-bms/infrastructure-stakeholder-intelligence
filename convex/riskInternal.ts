@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalMutation } from "./_generated/server";
 import { authComponent } from "./auth";
 
 type AppUser = {
@@ -174,7 +174,7 @@ interface EvidenceCreationInput {
   addedAt: number;
 }
 
-async function validateGraphEntities(
+export async function validateGraphEntities(
   ctx: any,
   projectId: Id<"projects">,
   entityId?: Id<"graph_entities">,
@@ -261,19 +261,29 @@ function calculateRiskScoreAndLevel(
   return { inherentRiskScore, riskLevel };
 }
 
-function deriveEvidenceStrengthAndVerification(
+async function deriveEvidenceStrengthAndVerification(
+  ctx: any,
   evidenceSourceType: "documents" | "citizen_feedback" | "historical_evidence",
-  evidenceRecord: any,
-): { evidenceStrength: "verified" | "unverified"; verificationStatus: "verified" | "unverified" } {
+  evidenceRef: Id<"documents"> | Id<"citizen_feedback"> | Id<"historical_evidence">,
+): Promise<{ evidenceStrength: "verified" | "unverified"; verificationStatus: "verified" | "unverified" }> {
   if (evidenceSourceType === "documents") {
-    if (evidenceRecord?.verificationStatus === "verified") {
+    const verificationRecord = await ctx.db
+      .query("evidence_verifications")
+      .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", evidenceRef))
+      .first();
+    if (verificationRecord) {
       return { evidenceStrength: "verified", verificationStatus: "verified" };
     }
   } else if (evidenceSourceType === "citizen_feedback") {
-    if (evidenceRecord?.verificationStatus === "verified") {
+    const verificationRecord = await ctx.db
+      .query("evidence_verifications")
+      .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", evidenceRef))
+      .first();
+    if (verificationRecord) {
       return { evidenceStrength: "verified", verificationStatus: "verified" };
     }
   }
+  // Historical evidence is always unverified for current-project facts
   return { evidenceStrength: "unverified", verificationStatus: "unverified" };
 }
 
@@ -339,9 +349,10 @@ export async function createRiskRecord(
     updatedAt: input.now,
   });
 
-  const { evidenceStrength, verificationStatus } = deriveEvidenceStrengthAndVerification(
+  const { evidenceStrength, verificationStatus } = await deriveEvidenceStrengthAndVerification(
+    ctx,
     evidenceSourceType,
-    evidenceRecord,
+    input.evidenceRef,
   );
 
   const derivedSourceEvidenceType = deriveSourceEvidenceType(evidenceSourceType);
@@ -549,9 +560,10 @@ export async function generateRiskCandidatesInternal(
                 "verified_fact",
               );
 
-              const { evidenceStrength, verificationStatus } = deriveEvidenceStrengthAndVerification(
+              const { evidenceStrength, verificationStatus } = await deriveEvidenceStrengthAndVerification(
+                ctx,
                 evidenceSourceType,
-                evidenceRecord,
+                doc._id as Id<"documents">,
               );
 
               const derivedSourceEvidenceType = deriveSourceEvidenceType(evidenceSourceType);
@@ -586,9 +598,10 @@ export async function generateRiskCandidatesInternal(
               "verified_fact",
             );
 
-            const { evidenceStrength, verificationStatus } = deriveEvidenceStrengthAndVerification(
+            const { evidenceStrength, verificationStatus } = await deriveEvidenceStrengthAndVerification(
+              ctx,
               evidenceSourceType,
-              evidenceRecord,
+              doc._id as Id<"documents">,
             );
 
             const derivedSourceEvidenceType = deriveSourceEvidenceType(evidenceSourceType);
@@ -652,3 +665,25 @@ export async function generateRiskCandidatesInternal(
 
   return { created, updated, skipped, errors, riskIds: createdRiskIds };
 }
+
+// Export as internalMutation for scheduling from other modules
+export const generateRiskCandidatesInternalMutation = internalMutation({
+  args: {
+    projectId: v.id("projects"),
+    maxCandidates: v.optional(v.number()),
+    userAuthId: v.string(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser: AppUser = {
+      authId: args.userAuthId,
+      name: "system",
+      email: "system@risk-automation",
+      role: "analyst",
+      verificationStatus: "verified",
+      isBlocked: false,
+      registrationCompleted: true,
+      createdAt: Date.now(),
+    };
+    return await generateRiskCandidatesInternal(ctx, args.projectId, currentUser, args.maxCandidates);
+  },
+});

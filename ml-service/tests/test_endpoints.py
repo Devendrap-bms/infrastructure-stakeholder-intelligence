@@ -35,7 +35,8 @@ class TestHealthEndpoint(unittest.TestCase):
         response = self.client.get("/health")
         data = response.json()
 
-        self.assertEqual(data["status"], "ok")
+        # Status is "ok" if models loaded, "degraded" if keyword fallback only
+        self.assertIn(data["status"], ["ok", "degraded"])
         self.assertEqual(data["service"], "ml-service")
         self.assertIn("python", data)
         self.assertIn("torch", data)
@@ -77,17 +78,17 @@ class TestDetectLanguageEndpoint(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
-    def test_valid_request_returns_503(self):
-        """Inference returns 503 when model not ready."""
+    def test_valid_request_returns_200(self):
+        """Detection returns 200 with keyword fallback when model not ready."""
         response = self.client.post(
             "/detect-language",
             json={"text": "This is a test"}
         )
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 200)
         data = response.json()
-        # Error response format: {"error": "...", "details": "..."}
-        self.assertIn("error", data)
-        self.assertIn("not ready", data["error"].lower())
+        self.assertIn("language", data)
+        self.assertIn("confidence", data)
+        self.assertIn("script", data)
 
     def test_empty_text_returns_422(self):
         """Empty text is rejected with 422."""
@@ -117,13 +118,31 @@ class TestClassifyEndpoint(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
-    def test_valid_request_returns_503(self):
-        """Classification returns 503 when model not ready."""
+    def test_valid_request_returns_200(self):
+        """Classification returns 200 with keyword fallback when model not ready."""
         response = self.client.post(
             "/classify",
-            json={"texts": ["test classification"]}
+            json={"texts": ["air pollution"]}
         )
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertIn("results", data)
+        self.assertEqual(len(data["results"]), 1)
+        self.assertIn("category", data["results"][0])
+        self.assertIn("confidence", data["results"][0])
+        self.assertIn("method", data["results"][0])
+        self.assertFalse(data["results"][0]["isModelReady"])  # No trained model loaded
+
+    def test_unclassified_text_returns_unclassified(self):
+        """Text with no matching keywords returns unclassified category."""
+        response = self.client.post(
+            "/classify",
+            json={"texts": ["xyz random text no matches"]}
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["results"][0]["category"], "unclassified")
+        self.assertEqual(data["results"][0]["confidence"], 0.3)
 
     def test_empty_texts_list_returns_validation_error(self):
         """Empty texts list should fail."""
@@ -151,13 +170,18 @@ class TestExtractEndpoint(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
-    def test_valid_request_returns_503(self):
-        """Extraction returns 503 when model not ready."""
+    def test_valid_request_returns_200(self):
+        """Extraction returns 200 with pattern-based methods when model not ready."""
         response = self.client.post(
             "/extract",
             json={"texts": ["extract locations from this text"]}
         )
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertIn("results", data)
+        self.assertEqual(len(data["results"]), 1)
+        self.assertIn("locations", data["results"][0])
+        self.assertIn("infrastructureTypes", data["results"][0])
 
 
 class TestAnalyzeEndpoint(unittest.TestCase):
@@ -166,27 +190,34 @@ class TestAnalyzeEndpoint(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
-    def test_valid_request_returns_503(self):
-        """Analysis returns 503 when any model not ready."""
+    def test_valid_request_returns_200(self):
+        """Analysis returns 200 with keyword fallback when model not ready."""
         response = self.client.post(
             "/analyze",
-            json={"texts": ["combined analysis test"]}
+            json={"texts": ["air pollution environmental issue"]}
         )
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 200)
         data = response.json()
-        # Error response format: {"error": "...", "details": "..."}
-        self.assertIn("error", data)
+        self.assertIn("results", data)
+        self.assertEqual(len(data["results"]), 1)
+        result = data["results"][0]
+        self.assertIn("language", result)
+        self.assertIn("classification", result)
+        self.assertIn("entities", result)
+        self.assertFalse(result["classification"]["isModelReady"])
 
-    def test_batch_analysis_returns_503(self):
-        """Batch analysis returns 503."""
+    def test_batch_analysis_returns_200(self):
+        """Batch analysis returns 200 with keyword fallback."""
         response = self.client.post(
             "/analyze",
             json={
-                "texts": ["test one", "test two"],
-                "languages": ["en", "te"]
+                "texts": ["air pollution", "road pothole issue"],
+                "languages": ["en", "en"]
             }
         )
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(len(data["results"]), 2)
 
     def test_validation_error_on_empty_texts(self):
         """Empty texts array returns validation error."""
@@ -209,7 +240,7 @@ class TestValidationRules(unittest.TestCase):
             "/detect-language",
             json={"text": "a" * 1000}
         )
-        self.assertEqual(response.status_code, 503)  # Validates, then 503
+        self.assertEqual(response.status_code, 200)  # Keyword fallback works
 
         response = self.client.post(
             "/detect-language",
@@ -231,10 +262,12 @@ class TestValidationRules(unittest.TestCase):
         for lang in supported:
             response = self.client.post(
                 "/classify",
-                json={"texts": ["test"], "languages": [lang]}
+                json={"texts": ["test environmental pollution"], "languages": [lang]}
             )
-            # Should pass validation, return 503 for inference
-            self.assertEqual(response.status_code, 503, f"Language {lang} was rejected")
+            # Should pass validation and work with keyword fallback
+            self.assertEqual(response.status_code, 200, f"Language {lang} was rejected")
+            data = response.json()
+            self.assertIn("results", data)
 
     def test_empty_text_rejection(self):
         """Empty and whitespace-only text rejected."""

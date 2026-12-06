@@ -42,6 +42,7 @@ import httpx  # Already available in the environment
 # Required environment variables - no hardcoded defaults allowed
 REQUIRED_ENV_VARS = [
     "CONVEX_DEPLOYMENT",
+    "CONVEX_SITE_URL",
     "BETTER_AUTH_WORKER_EMAIL",
     "BETTER_AUTH_WORKER_PASSWORD",
     "CONVEX_PROJECT_ID",
@@ -57,21 +58,25 @@ def validate_environment() -> None:
         )
 
 
-# Convex deployment URL (set by the environment / deployment)
-CONVEX_DEPLOYMENT = os.environ["CONVEX_DEPLOYMENT"]
-CONVEX_FUNCTIONS_BASE = f"{CONVEX_DEPLOYMENT}/api/functions"
+def get_config():
+    """Get configuration from environment variables (lazy evaluation for testing)."""
+    validate_environment()
+    return {
+        "CONVEX_DEPLOYMENT": os.environ["CONVEX_DEPLOYMENT"],
+        "CONVEX_SITE_URL": os.environ["CONVEX_SITE_URL"],
+        "CONVEX_QUERY_URL": f"{os.environ['CONVEX_DEPLOYMENT']}/api/query",
+        "CONVEX_MUTATION_URL": f"{os.environ['CONVEX_DEPLOYMENT']}/api/mutation",
+        "CONVEX_ACTION_URL": f"{os.environ['CONVEX_DEPLOYMENT']}/api/action",
+        "BETTER_AUTH_EMAIL": os.environ["BETTER_AUTH_WORKER_EMAIL"],
+        "BETTER_AUTH_PASSWORD": os.environ["BETTER_AUTH_WORKER_PASSWORD"],
+        "PROJECT_ID": os.environ["CONVEX_PROJECT_ID"],
+        "DOCUMENT_ID": os.environ.get("TASK12_DOCUMENT_ID", ""),
+        "TARGET_CHUNK_CHARS": 10_000,
+        "MAX_CHUNK_BYTE_SIZE": 30 * 1024,  # 30 KiB
+        "BETTER_AUTH_BASE_PATH": os.environ.get("BETTER_AUTH_BASE_PATH", "/api/auth"),
+    }
 
-# Better Auth credentials (worker account email/password)
-BETTER_AUTH_EMAIL = os.environ["BETTER_AUTH_WORKER_EMAIL"]
-BETTER_AUTH_PASSWORD = os.environ["BETTER_AUTH_WORKER_PASSWORD"]
-
-# Project to operate on (must exist in the Convex deployment)
-PROJECT_ID = os.environ["CONVEX_PROJECT_ID"]
-
-# Which document to process (get the first pending one if not specified)
-DOCUMENT_ID = os.environ.get("TASK12_DOCUMENT_ID", "")
-
-# Chunking configuration (matches convex/documents.ts constants)
+# Module-level constants (for non-runtime use like type hints)
 TARGET_CHUNK_CHARS = 10_000
 MAX_CHUNK_BYTE_SIZE = 30 * 1024  # 30 KiB
 
@@ -92,81 +97,154 @@ def _redact_secrets(text: str) -> str:
 
 def better_auth_login_session() -> httpx.Client:
     """
-    Authenticate via Better Auth email/password flow and return an HTTP client
-    with the session JWT baked in via Authorization header.
+    Authenticate via Better Auth email/password flow and obtain a Convex-compatible JWT.
 
-    Better Auth's standard login endpoint is /api/auth/sign-in/email (per
-    better-auth@1.7.28 documentation and convex/auth.ts configuration).
-    Returns a JWT in the response body 'token' field.
+    Correct flow for @convex-dev/better-auth (v0.13.1):
+    1. POST {CONVEX_SITE_URL}/api/auth/sign-in/email with email/password to establish a session
+       (returns session token in response + sets session cookie)
+    2. GET {CONVEX_SITE_URL}/api/auth/convex/token with session cookie to obtain Convex-compatible JWT
+       (RS256-signed, issuer=CONVEX_SITE_URL, audience=convex)
+
+    The JWT from step 2 is the only token accepted by Convex HTTP API Bearer auth.
+
+    Note: Better Auth endpoints use CONVEX_SITE_URL (e.g., https://xxx.convex.site),
+    while Convex function API calls use CONVEX_DEPLOYMENT (e.g., https://xxx.convex.cloud).
     """
-    login_url = f"{CONVEX_DEPLOYMENT}/api/auth/sign-in/email"
+    config = get_config()
+
+    # Step 1: Sign in to establish a session (get session cookie)
+    # Better Auth endpoints use CONVEX_SITE_URL, not CONVEX_DEPLOYMENT
+    signin_url = f"{config['CONVEX_SITE_URL']}{config['BETTER_AUTH_BASE_PATH']}/sign-in/email"
 
     with httpx.Client() as client:
         # Never log credentials
         resp = client.post(
-            login_url,
-            json={"email": BETTER_AUTH_EMAIL, "password": BETTER_AUTH_PASSWORD},
+            signin_url,
+            json={"email": config["BETTER_AUTH_EMAIL"], "password": config["BETTER_AUTH_PASSWORD"]},
+            timeout=30.0,
+        )
+        resp.raise_for_status()
+
+        # Extract session cookie from response
+        session_cookie = None
+        for cookie in resp.headers.get_list("set-cookie"):
+            if cookie.startswith("better-auth.session_token="):
+                session_cookie = cookie.split(";")[0]
+                break
+
+        if not session_cookie:
+            safe_data = _redact_secrets(json.dumps(resp.json()))
+            raise RuntimeError(
+                f"Better Auth sign-in did not return a session cookie. "
+                f"Response: {safe_data}"
+            )
+
+    # Step 2: Get Convex-compatible JWT using the session cookie
+    # Better Auth endpoints use CONVEX_SITE_URL, not CONVEX_DEPLOYMENT
+    token_url = f"{config['CONVEX_SITE_URL']}{config['BETTER_AUTH_BASE_PATH']}/convex/token"
+
+    with httpx.Client() as client:
+        resp = client.get(
+            token_url,
+            headers={"Cookie": session_cookie},
             timeout=30.0,
         )
         resp.raise_for_status()
 
         data = resp.json()
-        # Better Auth email/password sign-in returns { token: string, user: {...} }
-        # The 'token' field is the JWT for Convex HTTP API Bearer auth
-        token = data.get("token")
-        if not token:
-            # Safe logging: redact any secrets from response
+        convex_jwt = data.get("token")
+        if not convex_jwt:
             safe_data = _redact_secrets(json.dumps(data))
             raise RuntimeError(
-                f"Better Auth login did not return a JWT token in 'token' field. "
+                f"Better Auth /convex/token did not return a JWT in 'token' field. "
                 f"Response: {safe_data}"
             )
 
         # Create a client that sends Bearer auth for all Convex calls
+        # Convex function API uses CONVEX_DEPLOYMENT (convex.cloud)
         auth_client = httpx.Client(
-            base_url=CONVEX_FUNCTIONS_BASE,
-            headers={"Authorization": f"Bearer {token}"},
+            base_url=config["CONVEX_DEPLOYMENT"],
+            headers={"Authorization": f"Bearer {convex_jwt}"},
             timeout=60.0,
         )
-
-        # Also keep the deployment base for storage URL downloads
-        auth_client.convex_deployment = CONVEX_DEPLOYMENT
 
         return auth_client
 
 
 # ─── Convex HTTP API helpers ───────────────────────────────────────────────
 
-def convex_function_call(client: httpx.Client, function_name: str, args: dict) -> dict:
-    """
-    Call a Convex HTTP function with Bearer token auth.
+class ConvexError(Exception):
+    """Convex function error with optional data."""
+    def __init__(self, message: str, data: dict | None = None):
+        super().__init__(message)
+        self.data = data
 
-    Convex Functions API: POST /api/functions
-    Body: { name: "functionName", args: { ... } }
+
+def _convex_request(
+    client: httpx.Client,
+    url: str,
+    function_name: str,
+    args: dict,
+) -> dict:
     """
-    resp = client.post(
-        "/",
-        json={"name": function_name, "args": args},
-        timeout=60.0,
-    )
+    Make a Convex HTTP API request with Bearer token auth.
+
+    Request format (per Convex HTTP API public contract):
+    {
+        "path": "functionName",
+        "format": "json",
+        "args": { ...named arguments... }
+    }
+
+    Response format:
+    {
+        "status": "success" | "error",
+        "value": <result> (on success),
+        "errorMessage": <string> (on error),
+        "errorData": <data> (on error, optional)
+    }
+    """
+    # Convex public HTTP API uses "json" format with named args object
+    body = {
+        "path": function_name,
+        "format": "json",
+        "args": args,
+    }
+
+    resp = client.post(url, json=body, timeout=60.0)
     resp.raise_for_status()
     result = resp.json()
-    # The API returns { ok: ..., result: ... } or just the result directly
-    if isinstance(result, dict) and "ok" in result:
-        if result["ok"] is False:
-            raise RuntimeError(f"Convex function {function_name} failed: {result}")
-        return result.get("result", result)
-    return result
+
+    if result.get("status") == "success":
+        return result.get("value", result)
+
+    if result.get("status") == "error":
+        error_msg = result.get("errorMessage", "Unknown Convex error")
+        error_data = result.get("errorData")
+        raise ConvexError(f"Convex function {function_name} failed: {error_msg}", error_data)
+
+    raise RuntimeError(f"Unexpected Convex response format: {result}")
 
 
-def convex_query(client: httpx.Client, query_name: str, args: dict) -> dict:
-    """Convenient wrapper for querying a Convex query function."""
-    return convex_function_call(client, query_name, args)
+def convex_query(client: httpx.Client, query_name: str, args: dict, config: dict | None = None) -> dict:
+    """Call a Convex query function via HTTP API."""
+    if config is None:
+        config = get_config()
+    return _convex_request(client, config["CONVEX_QUERY_URL"], query_name, args)
 
 
-def convex_mutation(client: httpx.Client, mutation_name: str, args: dict) -> dict:
-    """Convenient wrapper for calling a Convex mutation function."""
-    return convex_function_call(client, mutation_name, args)
+def convex_mutation(client: httpx.Client, mutation_name: str, args: dict, config: dict | None = None) -> dict:
+    """Call a Convex mutation function via HTTP API."""
+    if config is None:
+        config = get_config()
+    return _convex_request(client, config["CONVEX_MUTATION_URL"], mutation_name, args)
+
+
+def convex_action(client: httpx.Client, action_name: str, args: dict, config: dict | None = None) -> dict:
+    """Call a Convex action function via HTTP API."""
+    if config is None:
+        config = get_config()
+    return _convex_request(client, config["CONVEX_ACTION_URL"], action_name, args)
 
 
 # ─── Text chunking ─────────────────────────────────────────────────────────
@@ -278,6 +356,8 @@ def main():
     print("Task 12 — Document Extraction POC (Single PDF)")
     print("=" * 72)
 
+    config = get_config()
+
     step = 0
 
     try:
@@ -287,13 +367,13 @@ def main():
         auth_client = better_auth_login_session()
         # Better Auth JWT is now baked into auth_client headers
         # Verify we can reach the Convex deployment
-        health_resp = auth_client.get(f"{CONVEX_DEPLOYMENT}/health")
+        health_resp = auth_client.get(f"{config['CONVEX_DEPLOYMENT']}/health")
         print(f"  Deployment reachable: {health_resp.status_code}")
 
         # ── Step 2: Get first pending document ──────────────────────────
         step = 2
-        print(f"\n[Step 2] Fetching next pending document for project {PROJECT_ID}...")
-        next_doc = convex_query(auth_client, "getNextPendingDocument", {"projectId": PROJECT_ID})
+        print(f"\n[Step 2] Fetching next pending document for project {config['PROJECT_ID']}...")
+        next_doc = convex_query(auth_client, "getNextPendingDocument", {"projectId": config["PROJECT_ID"]})
         if not next_doc:
             print("  No pending documents found — nothing to process.")
             print("  (This is expected if all documents are already claimed/completed.)")
@@ -317,8 +397,8 @@ def main():
         # ── Step 4: Get storage/download URL ────────────────────────────
         step = 4
         print(f"\n[Step 4] Getting storage download URL...")
-        download_result = convex_mutation(
-            auth_client, "getDownloadUrl", {"documentId": document_id}
+        download_result = convex_query(
+            auth_client, "getDownloadUrl", {"documentId": document_id}, config
         )
         download_url = download_result["downloadUrl"]
         document = download_result["document"]
@@ -360,6 +440,18 @@ def main():
             print("  No chunks generated (empty text).")
             # Create one empty chunk so the pipeline has something to work with
             chunks = [""]
+
+        # ── Step 7.5: Set total chunks ──────────────────────────────────
+        print(f"\n[Step 7.5] Setting total chunks count: {len(chunks)}...")
+        total_chunks_result = convex_mutation(
+            auth_client,
+            "setDocumentTotalChunks",
+            {
+                "documentId": document_id,
+                "totalChunks": len(chunks),
+            },
+        )
+        print(f"  Total chunks set: {total_chunks_result.get('success', False)}")
 
         # ── Step 8: Persist chunks via Convex ────────────────────────────
         step = 8
@@ -408,6 +500,24 @@ def main():
         print(f"\n❌ TASK 12 POC FAILED at step {step}")
         print(f"   Error type: {type(e).__name__}")
         print(f"   Error: {e}")
+
+        # If we successfully claimed the document, mark it as failed
+        if 'auth_client' in locals() and 'document_id' in locals() and 'processing_attempt' in locals() and step >= 3:
+            try:
+                print(f"   Marking document {document_id} as failed on Convex...")
+                convex_mutation(
+                    auth_client,
+                    "markDocumentProcessingFailed",
+                    {
+                        "documentId": document_id,
+                        "errorMessage": str(e),
+                        "processingAttempt": processing_attempt,
+                    },
+                )
+                print("   Document successfully marked as failed.")
+            except Exception as fail_err:
+                print(f"   Failed to mark document as failed: {fail_err}")
+
         import traceback
         traceback.print_exc()
         sys.exit(1)

@@ -1,7 +1,7 @@
 # CLAUDE.md - Infrastructure Stakeholder Intelligence Project Instructions
 
 **Project:** Knowledge-Driven Stakeholder Analysis and Risk Intelligence for Infrastructure Planning
-**Last Updated:** 2026-11-22
+**Last Updated:** 2026-12-06
 
 ---
 
@@ -13,14 +13,15 @@
 | Application Backend | Next.js Route Handlers | — |
 | Database & Backend Platform | Convex | 1.50.0 |
 | ML Service | Python, PyTorch, Hugging Face Transformers, FastAPI | Python 3.14.6, PyTorch 2.15.0+cu132 |
-| Models | `google-bert/bert-base-multilingual-cased`, `FacebookAI/xlm-roberta-base` | — |
+| Models | `google-bert/bert-base-multilingual-cased`, `FacebookAI/xlm-roberta-base` | — (NOT LOADED - supervised ML BLOCKED) |
 | Tooling | Bun, Biome, Git, GitHub | Bun 1.4.0, Biome 2.4.2, Git 2.55.0 |
 
 **Constraints:**
 - Only free/open-source tools and services
 - Backend and ML development before full frontend integration
-- Exactly two transformer models: mBERT and XLM-R
+- Exactly two transformer models: mBERT and XLM-R (planned; not trained/loaded)
 - Supported languages: English, Telugu, Romanized Telugu, Kannada, Romanized Kannada
+- Keyword-based classification is the operational fallback (NOT a trained ML model)
 
 ---
 
@@ -29,7 +30,7 @@
 | Developer | Name | Primary Ownership |
 |-----------|------|-------------------|
 | **Dev 1** | Coordinator | Core backend (Convex, auth, APIs, ML integration, knowledge graph, risk engine) |
-| **Dev 2** | Akshay | ML/Python workstream (datasets, experiments, training, ML service, inference) |
+| **Dev 2** | Akshay | ML/Python workstream (datasets, experiments, training preparation) |
 | **Dev 3** | Lucky | Frontend development only (Next.js, UI, dashboard, project screens, integration) |
 
 **Important Boundaries for Lucky (Dev 3):**
@@ -39,14 +40,25 @@
 - Lucky must NOT implement risk engine
 - Full frontend integration waits for stable backend/ML contracts
 
+**ML Service Ownership Clarification (2026-12-06):**
+- ML service integration (FastAPI endpoints, model loading, training) is **Dev 1 (Coordinator) ownership**
+- Dev 2 (Akshay) scope is limited to dataset research and preparation only
+- All model training, loading, and endpoint implementation requires Coordinator approval
+
 ---
 
-## Current Repository Status (as of 2026-11-22)
+## Current Repository Status (as of 2026-12-06)
 
-- **Branch:** `develop` (clean, up to date with origin)
-- **Phase:** Phase 0 (Environment & Repository Setup) - Complete
-- **Working tree:** Clean, no uncommitted changes
-- **Next:** Team confirmation of Phase 0, then Phase 1 kickoff
+- **Branch:** `feat/devendra/dataset-preparation` (Tasks 3-7 complete)
+- **Phase:** Phase 9 (Documentation & Handoff) - In Progress (Documentation Audit)
+- **Working tree:** 17 modified files, 44+ untracked files (task reports, new modules)
+- **Test Status:** 820 Convex tests pass, 163 Python tests pass, TypeScript compiles clean, build succeeds
+- **Key Blockers:**
+  - Supervised ML training BLOCKED (no labeled Telugu/Kannada infrastructure data)
+  - INT-01B Live verification BLOCKED (FastAPI not deployed, ML_SERVICE_URL not configured)
+  - MVP Frontend (Phase 7) NOT STARTED
+  - E2E/Load tests (Phase 8) PENDING
+- **Next:** Complete documentation audit, then begin Task 8 (Unified Backend Integration) on new branch
 
 ---
 

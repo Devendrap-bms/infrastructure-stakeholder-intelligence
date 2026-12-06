@@ -88,6 +88,14 @@ export default defineSchema({
     // Processing attempt identifier for stale worker protection
     // Incremented on each claim; completion/failure must match the active attempt
     processingAttempt: v.number(),
+    // Entity extraction status - tracked separately from document processing
+    entityExtractionStatus: v.union(
+      v.literal("pending"),
+      v.literal("processing"),
+      v.literal("completed"),
+      v.literal("failed"),
+    ),
+    entityExtractionAttempt: v.optional(v.number()),
     // Expected total chunk count for the current document version
     // Used to verify all chunks are persisted before marking completed
     totalChunks: v.optional(v.number()),
@@ -558,6 +566,34 @@ export default defineSchema({
     .index("by_document_version", ["documentId", "documentVersion", "processingAttempt"])
     .index("by_project_document", ["projectId", "documentId"]),
 
+  // ML service classification write-back records (Task 15.6C.2, INT-01)
+  // One record per feedback for idempotency - retries of the same
+  // classification update this record instead of creating duplicates.
+  // Stores only classification metadata; never raw feedback text or model weights.
+  // method field distinguishes "keyword" (fallback) from "ml_model" (trained model).
+  ml_classification_results: defineTable({
+    feedbackId: v.string(),
+    category: v.union(
+      v.literal("environmental"),
+      v.literal("social"),
+      v.literal("technical"),
+      v.literal("financial"),
+      v.literal("legal"),
+    ),
+    confidence: v.number(),
+    method: v.union(v.literal("keyword"), v.literal("ml_model")),
+    entities: v.optional(
+      v.object({
+        locations: v.optional(v.array(v.string())),
+        stakeholders: v.optional(v.array(v.string())),
+        infrastructureTypes: v.optional(v.array(v.string())),
+        dates: v.optional(v.array(v.string())),
+      }),
+    ),
+    recordedAt: v.number(),
+    isModelReady: v.boolean(),
+  }).index("by_feedback_id", ["feedbackId"]),
+
   // Knowledge graph entities (Phase 4)
   graph_entities: defineTable({
     projectId: v.id("projects"),
@@ -631,4 +667,47 @@ export default defineSchema({
     .index("by_source", ["sourceId"])
     .index("by_target", ["targetId"])
     .index("by_evidence", ["evidenceRef"]),
+
+  // Priority reviews table - official reviews of AI/system prioritization recommendations
+  priority_reviews: defineTable({
+    projectId: v.id("projects"),
+    // Original system recommendation (preserved)
+    originalScore: v.number(),
+    originalRecommendation: v.string(),
+    originalExplanation: v.string(),
+    originalWeights: v.object({
+      citizenDemand: v.number(),
+      urgencyPublicNeed: v.number(),
+      riskIntelligence: v.number(),
+      feasibility: v.number(),
+      evidenceCompleteness: v.number(),
+    }),
+    // Official decision
+    reviewStatus: v.union(v.literal("reviewed"), v.literal("finalized")),
+    overrideScore: v.optional(v.number()),
+    overrideRecommendation: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    // Reviewer info
+    reviewedBy: v.string(),
+    reviewedAt: v.number(),
+    // Scoring methodology version for audit trail
+    methodologyVersion: v.string(),
+    // History of reviews (append-only)
+    reviewHistory: v.array(
+      v.object({
+        action: v.union(v.literal("reviewed"), v.literal("finalized"), v.literal("override_updated")),
+        performedBy: v.string(),
+        performedAt: v.number(),
+        previousStatus: v.optional(v.string()),
+        newStatus: v.string(),
+        previousOverrideScore: v.optional(v.number()),
+        newOverrideScore: v.optional(v.number()),
+        notes: v.optional(v.string()),
+      }),
+    ),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_reviewer", ["reviewedBy"])
+    .index("by_status", ["reviewStatus"])
+    .index("by_reviewed_at", ["reviewedAt"]),
 });

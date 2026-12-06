@@ -95,6 +95,8 @@ class ClassificationResult(BaseModel):
     category: str = Field(..., description="Classification category")
     confidence: float = Field(..., ge=0.0, le=1.0, description="Confidence score")
     subcategory: Optional[str] = Field(None, description="Optional subcategory")
+    method: str = Field(..., description="Classification method: 'keyword' or 'ml_model'")
+    isModelReady: bool = Field(..., description="True if ML model was loaded for classification")
 
 
 class ClassifyResponse(BaseModel):
