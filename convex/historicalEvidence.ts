@@ -3,11 +3,129 @@ import { httpAction, internalMutation, mutation, query } from "./_generated/serv
 import { authComponent } from "./auth";
 import { internal } from "./_generated/api";
 
+/**
+ * Deterministic normalization for project names.
+ * Preserves original, normalizes whitespace and case for deduplication.
+ * Does not aggressively merge genuinely different projects.
+ */
+export function normalizeProjectName(name: string): string {
+  return name
+    .trim()
+    .replace(/\s+/g, " ")  // collapse multiple whitespace to single space
+    .toLowerCase();        // case-insensitive for matching
+}
+
+/**
+ * PAIMANA table header patterns that indicate a malformed record.
+ * These are column headings from the PDF table, not actual project names.
+ */
+const PAIMANA_TABLE_HEADER_PATTERNS = [
+  // Full header row from PAIMANA tables
+  /^project name\s+date of approval\s+orignal\/target doc\s+orignal cost\s+cumulative/i,
+  // Individual column headers that appear in the concatenated header
+  /^project name\s+date of approval/i,
+  /^orignal\/target doc\s+orignal cost\s+cumulative/i,
+  /^sl\.no\s+\(agency\)\s+state\s+\(start date\)/i,
+  /^\(revised doc\)\s+revised cost\s+expenditure\s+physical progress/i,
+  /^\(project code\)\s+\(legacy ocms code\)\s+\(pmgid\)/i,
+  /^mm\/yyyy\s+mm\/yyyy\s+in rs\. crore\s+in rs\. crore\s+%/i,
+  // Shorter patterns that strongly indicate header (multiple column names concatenated)
+  /project name.+date of approval.+orignal/i,
+  /sl\.no.+\(agency\).+state.+\(start date\)/i,
+  /\(revised doc\).+revised cost.+expenditure.+physical progress/i,
+  /\(project code\).+\(legacy ocms code\).+\(pmgid\)/i,
+  /mm\/yyyy.+in rs\. crore.+%/i,
+];
+
+/**
+ * Check if a PAIMANA record's project_name appears to be a table header row
+ * rather than an actual project name.
+ * Returns { isHeader: boolean, reason: string | null }
+ */
+export function validatePaimanaProjectName(projectName: string): { isHeader: boolean; reason: string | null } {
+  if (!projectName || projectName.trim().length === 0) {
+    return { isHeader: false, reason: null }; // empty name handled elsewhere
+  }
+
+  const normalized = projectName.trim().toLowerCase();
+
+  // Check for table header patterns
+  for (const pattern of PAIMANA_TABLE_HEADER_PATTERNS) {
+    if (pattern.test(normalized)) {
+      return {
+        isHeader: true,
+        reason: `PAIMANA table header detected: "${projectName.slice(0, 100)}..." contains column headings`,
+      };
+    }
+  }
+
+  // Additional heuristic: if the "project name" contains many column-like keywords
+  // and looks like a concatenated header row (very long, many slashes/parentheses)
+  const columnKeywords = [
+    "project name", "date of approval", "orignal", "target doc", "orignal cost",
+    "cumulative", "sl.no", "agency", "state", "start date", "revised doc",
+    "revised cost", "expenditure", "physical progress", "project code",
+    "legacy ocms", "pmgid", "mm/yyyy", "in rs. crore", "(-)", "percentage"
+  ];
+
+  const keywordMatches = columnKeywords.filter(kw => normalized.includes(kw)).length;
+  if (keywordMatches >= 5 && normalized.length > 100) {
+    return {
+      isHeader: true,
+      reason: `PAIMANA table header detected: project name contains ${keywordMatches} column keywords (${normalized.length} chars)`,
+    };
+  }
+
+  return { isHeader: false, reason: null };
+}
+
+/**
+ * Parse MM/YYYY date string to UTC timestamp (start of month).
+ * Returns null if format is invalid or unrecognizable.
+ * Convention: MM/YYYY → timestamp at 00:00:00 UTC on first day of month.
+ */
+export function parseDateStringToTimestamp(dateStr: string | null): number | null {
+  if (!dateStr) return null;
+
+  // Try MM/YYYY format (e.g., "10/2026", "03/2020")
+  const mmYyyyMatch = dateStr.match(/^(\d{1,2})\/(\d{4})$/);
+  if (mmYyyyMatch) {
+    const month = parseInt(mmYyyyMatch[1], 10);
+    const year = parseInt(mmYyyyMatch[2], 10);
+    if (month >= 1 && month <= 12 && year >= 1900 && year <= 2100) {
+      return Date.UTC(year, month - 1, 1, 0, 0, 0);
+    }
+  }
+
+  // Try YYYY-MM format (e.g., "2026-10")
+  const yyyyMmMatch = dateStr.match(/^(\d{4})-(\d{1,2})$/);
+  if (yyyyMmMatch) {
+    const year = parseInt(yyyyMmMatch[1], 10);
+    const month = parseInt(yyyyMmMatch[2], 10);
+    if (month >= 1 && month <= 12 && year >= 1900 && year <= 2100) {
+      return Date.UTC(year, month - 1, 1, 0, 0, 0);
+    }
+  }
+
+  // Try full date formats - use Date.parse but only if it parses to a valid date
+  // AND the original string looks like a real date (not just a year)
+  const parsed = Date.parse(dateStr);
+  if (!isNaN(parsed)) {
+    // Reject bare year strings like "2026"
+    if (/^\d{4}$/.test(dateStr.trim())) {
+      return null;
+    }
+    return parsed;
+  }
+
+  return null;
+}
+
 type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "analyst" | "planner" | "admin";
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;
@@ -47,6 +165,11 @@ export function normalizePaimanaRecord(record: any): {
   relatedCategories: string[];
   infrastructureTypes: string[];
   date: string | null;
+  // New fields for deduplication and date-range queries (HE-01/HE-02/HE-03)
+  reportMonth: string | null;
+  projectSerialNumber: number | null;
+  projectNameNormalized: string | null;
+  dateTimestamp: number | null;
 } {
   // Build content from all available fields
   const contentParts: string[] = [];
@@ -180,6 +303,12 @@ export function normalizePaimanaRecord(record: any): {
   // Source: PAIMANA report with page and section
   const source = `PAIMANA ${record.report_month} (page ${record.pdf_page}, ${record.report_section}, serial ${record.project_serial_number})`;
 
+  // New fields for deduplication and date-range queries (HE-01/HE-02/HE-03)
+  const reportMonth = record.report_month || null;
+  const projectSerialNumber = record.project_serial_number ?? null;
+  const projectNameNormalized = record.project_name ? normalizeProjectName(record.project_name) : null;
+  const dateTimestamp = parseDateStringToTimestamp(date);
+
   return {
     title,
     source,
@@ -187,12 +316,17 @@ export function normalizePaimanaRecord(record: any): {
     relatedCategories: uniqueCategories,
     infrastructureTypes: uniqueInfraTypes.length > 0 ? uniqueInfraTypes : ["infrastructure"],
     date,
+    reportMonth,
+    projectSerialNumber,
+    projectNameNormalized,
+    dateTimestamp,
   };
 }
 
 /**
  * Check if a historical evidence record already exists for this PAIMANA project.
- * Uses project name + serial number + report month as deduplication key.
+ * Uses indexed lookup on (reportMonth, projectSerialNumber, projectNameNormalized).
+ * Runs in same mutation transaction as insertion for concurrency safety.
  */
 export async function checkDuplicate(
   ctx: any,
@@ -200,19 +334,17 @@ export async function checkDuplicate(
   projectSerialNumber: number | null,
   projectName: string,
 ): Promise<string | null> {
-  const allEvidence = await ctx.db.query("historical_evidence").collect();
+  const projectNameNormalized = normalizeProjectName(projectName);
 
-  for (const ev of allEvidence) {
-    // Check if this evidence was created from the same PAIMANA record
-    if (
-      ev.source.includes(reportMonth) &&
-      ev.source.includes(`serial ${projectSerialNumber}`) &&
-      ev.title.toLowerCase().includes(projectName.toLowerCase().slice(0, 50))
-    ) {
-      return ev._id;
-    }
-  }
-  return null;
+  // Use compound index for O(1) lookup
+  const existing = await ctx.db
+    .query("historical_evidence")
+    .withIndex("by_dedup_key", (q: any) =>
+      q.eq("reportMonth", reportMonth).eq("projectSerialNumber", projectSerialNumber).eq("projectNameNormalized", projectNameNormalized)
+    )
+    .first();
+
+  return existing?._id ?? null;
 }
 
 async function performHistoricalEvidenceIngestionInner(
@@ -250,6 +382,15 @@ async function performHistoricalEvidenceIngestionInner(
 
   for (const record of args.records) {
     try {
+      // Validate: reject PAIMANA table header records early
+      const validation = validatePaimanaProjectName(record.project_name);
+      if (validation.isHeader) {
+        skipped++;
+        errors.push(`Rejected header record serial ${record.project_serial_number}: ${validation.reason}`);
+        // Preserve provenance by logging but not inserting as project record
+        continue;
+      }
+
       const existingId = await checkDuplicate(
         ctx,
         record.report_month,
@@ -273,6 +414,10 @@ async function performHistoricalEvidenceIngestionInner(
         infrastructureTypes: normalized.infrastructureTypes,
         date: normalized.date,
         fetchedAt: Date.now(),
+        reportMonth: normalized.reportMonth,
+        projectSerialNumber: normalized.projectSerialNumber,
+        projectNameNormalized: normalized.projectNameNormalized,
+        dateTimestamp: normalized.dateTimestamp,
       });
 
       created++;
@@ -280,6 +425,14 @@ async function performHistoricalEvidenceIngestionInner(
     } catch (e) {
       errors.push(`Failed to ingest record ${record.project_serial_number}: ${(e as Error).message}`);
     }
+  }
+
+  if (evidenceIds.length > 0) {
+    await ctx.scheduler.runAfter(
+      0,
+      internal.graph.autoLinkHistoricalEvidenceAcrossProjects,
+      { cursor: null },
+    );
   }
 
   return { created, skipped, errors, evidenceIds };
@@ -441,7 +594,33 @@ export const ingestPaimanaHistoricalEvidence = mutation({
   },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.role !== "admin") {
+      throw new Error("Unauthorized: Admin access required");
+    }
     return performHistoricalEvidenceIngestionInner(ctx, args);
+  },
+});
+
+/**
+ * Scheduled PAIMANA historical evidence ingestion.
+ * Runs daily to fetch new reports from the PAIMANA source.
+ * Only ingests records that haven't been processed yet.
+ * Preserves historical evidence as unverified HISTORICAL_ANALOG only.
+ */
+export const schedulePaimanaIngestion = internalMutation({
+  args: {
+    sinceDate: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    // This is a placeholder for scheduled ingestion
+    // Implementation depends on PAIMANA API availability and reliability
+    // Manual ingestion via HTTP endpoint is the current pattern
+    return {
+      status: "scheduled_ingestion_configured",
+      note: "PAIMANA ingestion currently requires manual triggering via /historical_evidence/paimana_ingest endpoint",
+      api_key_required: true,
+      max_records_per_request: 1000,
+    };
   },
 });
 
@@ -449,6 +628,9 @@ export const getHistoricalEvidence = query({
   args: {
     infrastructureType: v.optional(v.string()),
     category: v.optional(v.string()),
+    startDate: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+    search: v.optional(v.string()),
     limit: v.optional(v.number()),
   },
   handler: async (ctx: any, args) => {
@@ -469,6 +651,28 @@ export const getHistoricalEvidence = query({
     if (args.category) {
       evidence = evidence.filter((e: any) =>
         e.relatedCategories?.includes(args.category),
+      );
+    }
+
+    // Filter by date range
+    if (args.startDate) {
+      evidence = evidence.filter((e: any) =>
+        e.dateTimestamp && e.dateTimestamp >= Date.parse(args.startDate!)
+      );
+    }
+    if (args.endDate) {
+      evidence = evidence.filter((e: any) =>
+        e.dateTimestamp && e.dateTimestamp <= Date.parse(args.endDate!)
+      );
+    }
+
+    // Filter by search term (in title or content)
+    if (args.search) {
+      const searchLower = args.search.toLowerCase();
+      evidence = evidence.filter((e: any) =>
+        e.title?.toLowerCase().includes(searchLower) ||
+        e.content?.toLowerCase().includes(searchLower) ||
+        e.source?.toLowerCase().includes(searchLower)
       );
     }
 

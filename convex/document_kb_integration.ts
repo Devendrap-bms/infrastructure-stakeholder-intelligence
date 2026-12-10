@@ -13,6 +13,7 @@
 
 import { v } from "convex/values";
 import { internalMutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { authComponent } from "./auth";
 
 type DocumentTextChunk = {
@@ -29,7 +30,7 @@ type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "analyst" | "planner" | "admin";
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;
@@ -105,7 +106,7 @@ export function extractEntitiesFromText(text: string): {
     ["preposition", /\b(?:in|at|near|between)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b/gi],
   ];
 
-  for (const [label, pattern] of locationPatterns) {
+  for (const [, pattern] of locationPatterns) {
     const matches = text.match(pattern);
     if (matches) {
       for (const match of matches) {
@@ -372,13 +373,14 @@ function extractEntitiesWithPassage(
  */
 async function extractEntitiesImpl(
   ctx: any,
-  args: { documentId: string },
+  args: { documentId: string; processingAttempt?: number },
 ): Promise<{
   success: boolean;
   documentId: string;
   entitiesCreated: number;
   relationshipsCreated: number;
   extractionStatus: "completed" | "failed";
+  error?: string;
   extractedEntities: {
     locations: string[];
     stakeholders: string[];
@@ -389,29 +391,26 @@ async function extractEntitiesImpl(
   // Get document
   const document = await ctx.db
     .query("documents")
-    .filter((q: any) => q.eq("_id", args.documentId))
+    .filter((q: any) => q.eq(q.field("_id"), args.documentId))
     .first();
 
   if (!document) throw new Error("Document not found");
 
-  // Only process completed documents
-  if (document.processingStatus !== "completed") {
-    throw new Error("Document must be completed for entity extraction");
+  if (document.processingStatus !== "processing") {
+    throw new Error("Document must be processing for entity extraction");
   }
 
-  // Check if extraction was already done (idempotency)
-  const existingRelationships = await ctx.db
-    .query("graph_relationships")
-    .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", args.documentId as any))
-    .collect();
-
-  if (existingRelationships.length > 0) {
+  if (
+    args.processingAttempt !== undefined &&
+    document.processingAttempt !== args.processingAttempt
+  ) {
     return {
-      success: true,
+      success: false,
       documentId: args.documentId,
       entitiesCreated: 0,
       relationshipsCreated: 0,
-      extractionStatus: "completed",
+      extractionStatus: "failed",
+      error: "Stale processing attempt",
       extractedEntities: {
         locations: [],
         stakeholders: [],
@@ -427,18 +426,27 @@ async function extractEntitiesImpl(
     .withIndex("by_document_version", (q: any) =>
       q
         .eq("documentId", args.documentId)
-        .eq("documentVersion", document.version),
+        .eq("documentVersion", document.version)
+        .eq("processingAttempt", document.processingAttempt),
     )
     .order("asc", (q: any) => q.field("chunkIndex"))
     .collect();
 
   if (chunks.length === 0) {
+    await ctx.db.patch(args.documentId, {
+      processingStatus: "failed",
+      processingError: "No extracted text is available for evidence generation",
+      processingLeaseExpiresAt: undefined,
+      entityExtractionStatus: "failed",
+      updatedAt: Date.now(),
+    });
     return {
-      success: true,
+      success: false,
       documentId: args.documentId,
       entitiesCreated: 0,
       relationshipsCreated: 0,
-      extractionStatus: "completed",
+      extractionStatus: "failed",
+      error: "No extracted text is available for evidence generation",
       extractedEntities: {
         locations: [],
         stakeholders: [],
@@ -478,12 +486,12 @@ async function extractEntitiesImpl(
     async function getOrCreateEntity(
       entityType: "stakeholder" | "location" | "infrastructure_type",
       name: string,
-    ): Promise<string> {
+    ): Promise<{ entityId: string; created: boolean }> {
       // Check for existing entity with same name
       const existing = await ctx.db
         .query("graph_entities")
         .withIndex("by_project", (q: any) => q.eq("projectId", document.projectId))
-        .filter((q: any) => q.eq("entityType", entityType))
+        .filter((q: any) => q.eq(q.field("entityType"), entityType))
         .collect();
 
       const existingMatch = existing.find((e: any) =>
@@ -491,100 +499,144 @@ async function extractEntitiesImpl(
       );
 
       if (existingMatch) {
-        return existingMatch._id;
+        return { entityId: existingMatch._id, created: false };
       }
 
       // Create new entity
-      const entityId = ctx.db.insert("graph_entities", {
+      const entityId = await ctx.db.insert("graph_entities", {
         projectId: document.projectId,
         entityType: entityType,
         name: name,
         description: undefined,
         createdAt: now,
         createdBy: systemUser.authId,
+        sourceDocumentId: args.documentId,
       });
 
-      return entityId as unknown as string;
+      return { entityId, created: true };
+    }
+
+    async function createRelationshipIfMissing(
+      sourceType: "entity" | "project",
+      sourceId: string,
+      targetType: "entity" | "project",
+      targetId: string,
+      relationshipType: "LOCATED_IN" | "AFFECTS" | "RELATED_TO",
+      passage: string,
+    ) {
+      const existing = await ctx.db
+        .query("graph_relationships")
+        .withIndex("by_evidence", (q: any) =>
+          q.eq("evidenceRef", args.documentId),
+        )
+        .filter((q: any) =>
+          q.and(
+            q.eq(q.field("sourceId"), sourceId),
+            q.eq(q.field("targetId"), targetId),
+            q.eq(q.field("relationshipType"), relationshipType),
+          ),
+        )
+        .first();
+      if (existing) return false;
+
+      await ctx.db.insert("graph_relationships", {
+        projectId: document.projectId,
+        sourceType,
+        sourceId,
+        targetType,
+        targetId,
+        relationshipType,
+        evidenceRef: args.documentId,
+        sourcePassage: passage,
+        evidenceType: "inferred_relationship",
+        confidence: 0.5,
+        createdBy: systemUser.authId,
+        createdAt: now,
+      });
+      return true;
     }
 
     // Process locations with source passage preservation
     if (extractedEntities.locations.length > 0) {
       for (const loc of extractedEntities.locations) {
-        const entityId = await getOrCreateEntity("location", loc.name);
-
-        // Create relationship with preserved source passage
-        ctx.db.insert("graph_relationships", {
-          projectId: document.projectId,
-          sourceType: "entity",
-          sourceId: entityId,
-          targetType: "project",
-          targetId: document.projectId,
-          relationshipType: "LOCATED_IN",
-          evidenceRef: args.documentId as any,
-          sourcePassage: loc.passage,
-          evidenceType: "inferred_relationship",
-          confidence: 0.5,
-          createdBy: systemUser.authId,
-          createdAt: now,
-        });
-        relationshipsCreated++;
-        entitiesCreated++;
+        const entity = await getOrCreateEntity("location", loc.name);
+        if (entity.created) entitiesCreated++;
+        if (
+          await createRelationshipIfMissing(
+            "project",
+            document.projectId,
+            "entity",
+            entity.entityId,
+            "LOCATED_IN",
+            loc.passage,
+          )
+        ) {
+          relationshipsCreated++;
+        }
       }
     }
 
     // Process stakeholders with source passage preservation
     if (extractedEntities.stakeholders.length > 0) {
       for (const stake of extractedEntities.stakeholders) {
-        const entityId = await getOrCreateEntity("stakeholder", stake.name);
-
-        ctx.db.insert("graph_relationships", {
-          projectId: document.projectId,
-          sourceType: "project",
-          sourceId: document.projectId,
-          targetType: "entity",
-          targetId: entityId,
-          relationshipType: "AFFECTS",
-          evidenceRef: args.documentId as any,
-          sourcePassage: stake.passage,
-          evidenceType: "inferred_relationship",
-          confidence: 0.5,
-          createdBy: systemUser.authId,
-          createdAt: now,
-        });
-        relationshipsCreated++;
-        entitiesCreated++;
+        const entity = await getOrCreateEntity("stakeholder", stake.name);
+        if (entity.created) entitiesCreated++;
+        if (
+          await createRelationshipIfMissing(
+            "project",
+            document.projectId,
+            "entity",
+            entity.entityId,
+            "AFFECTS",
+            stake.passage,
+          )
+        ) {
+          relationshipsCreated++;
+        }
       }
     }
 
     // Process infrastructure types with source passage preservation
     if (extractedEntities.infrastructureTypes.length > 0) {
       for (const infra of extractedEntities.infrastructureTypes) {
-        const entityId = await getOrCreateEntity("infrastructure_type", infra.type);
-
-        ctx.db.insert("graph_relationships", {
-          projectId: document.projectId,
-          sourceType: "project",
-          sourceId: document.projectId,
-          targetType: "entity",
-          targetId: entityId,
-          relationshipType: "HAS_ACTIVITY",
-          evidenceRef: args.documentId as any,
-          sourcePassage: infra.passage,
-          evidenceType: "inferred_relationship",
-          confidence: 0.55,
-          createdBy: systemUser.authId,
-          createdAt: now,
-        });
-        relationshipsCreated++;
-        entitiesCreated++;
+        const entity = await getOrCreateEntity(
+          "infrastructure_type",
+          infra.type,
+        );
+        if (entity.created) entitiesCreated++;
+        if (
+          await createRelationshipIfMissing(
+            "project",
+            document.projectId,
+            "entity",
+            entity.entityId,
+            "RELATED_TO",
+            infra.passage,
+          )
+        ) {
+          relationshipsCreated++;
+        }
       }
     }
 
     // Mark extraction as completed
     await ctx.db.patch(args.documentId, {
+      processingStatus: "completed",
+      processingError: undefined,
+      processingLeaseExpiresAt: undefined,
       entityExtractionStatus: "completed",
       updatedAt: now,
     });
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.riskInternal.generateRiskCandidatesInternalMutation,
+      {
+        projectId: document.projectId,
+        maxCandidates: 10,
+        userAuthId: "system:document-risk-automation",
+      },
+    );
 
     return {
       success: true,
@@ -600,19 +652,36 @@ async function extractEntitiesImpl(
       },
     };
   } catch (error) {
-    // Mark extraction as failed
+    const message = error instanceof Error ? error.message : "Entity extraction failed";
     await ctx.db.patch(args.documentId, {
+      processingStatus: "failed",
+      processingError: message.slice(0, 1000),
+      processingLeaseExpiresAt: undefined,
       entityExtractionStatus: "failed",
       updatedAt: Date.now(),
     });
 
-    throw error;
+    return {
+      success: false,
+      documentId: args.documentId,
+      entitiesCreated,
+      relationshipsCreated,
+      extractionStatus: "failed",
+      error: message,
+      extractedEntities: {
+        locations: [],
+        stakeholders: [],
+        infrastructureTypes: [],
+        dates: [],
+      },
+    };
   }
 }
 
 export const extractEntitiesFromDocumentInternal = internalMutation({
   args: {
     documentId: v.id("documents"),
+    processingAttempt: v.optional(v.number()),
   },
   handler: extractEntitiesImpl,
 });
@@ -627,26 +696,29 @@ export const getDocumentExtractionStatus = query({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
 
-    const accessLevel = await (async (ctx: any, projectId: string, user: AppUser) => {
-      const db = (ctx as any).db;
-      const project = await db.get(projectId);
-      if (!project) throw new Error("Project not found");
-      if (project.ownerId === user.authId) return "owner";
-      const membership = await db
+    const db = (ctx as any).db;
+    const project = await db.get(document.projectId);
+    if (!project) throw new Error("Project not found");
+    if (currentUser.role === "citizen") {
+      throw new Error("Unauthorized: Project access required");
+    }
+    const canAccess =
+      currentUser.role === "admin" ||
+      project.ownerId === currentUser.authId ||
+      (await db
         .query("project_members")
         .withIndex("project_user", (q: any) =>
-          q.eq("projectId", projectId).eq("userId", user.authId),
+          q
+            .eq("projectId", document.projectId)
+            .eq("userId", currentUser.authId),
         )
-        .first();
-      return membership ? "member" : "none";
-    })(ctx, document.projectId, currentUser);
-
-    if (accessLevel === "none") {
+        .first()) !== null;
+    if (!canAccess) {
       throw new Error("Unauthorized: Project access required");
     }
 
@@ -681,8 +753,40 @@ export const getDocumentExtractionStatus = query({
 
     return {
       documentId: args.documentId,
+      fileName: document.fileName,
+      projectId: document.projectId,
+      documentType: document.documentType,
       processingStatus: document.processingStatus,
       entityExtractionStatus: document.entityExtractionStatus || "pending",
+      storedChunkCount: await (async () => {
+        const chunks = await db
+          .query("document_texts")
+          .withIndex("by_document_version", (q: any) =>
+            q
+              .eq("documentId", args.documentId)
+              .eq("documentVersion", document.version)
+              .eq("processingAttempt", document.processingAttempt),
+          )
+          .collect();
+        return chunks.length;
+      })(),
+      totalChunks: document.totalChunks ?? 0,
+      evidenceStatus:
+        document.entityExtractionStatus === "completed"
+          ? "generated"
+          : document.entityExtractionStatus === "failed"
+            ? "failed"
+            : "pending",
+      lastProcessingAttempt: document.processingAttempt,
+      failureReason:
+        document.processingStatus === "failed"
+          ? document.processingError?.slice(0, 1000)
+          : undefined,
+      retryEligible:
+        document.processingStatus === "failed" &&
+        (currentUser.role === "admin" ||
+          currentUser.role === "project_manager" ||
+          currentUser.role === "department_admin"),
       linkedEntities: entityDetails.filter(Boolean),
       relationships: relationships,
       relationshipCount: relationships.length,

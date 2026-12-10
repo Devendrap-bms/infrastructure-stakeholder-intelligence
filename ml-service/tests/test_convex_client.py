@@ -37,14 +37,14 @@ class TestEnvironmentValidation(unittest.TestCase):
         os.environ["CONVEX_SITE_URL"] = "https://test.convex.site"
         os.environ.pop("ML_SERVICE_API_KEY", None)
         with self.assertRaises(RuntimeError) as ctx:
-            convex_client.post_classification_results("fb1", "social", 0.5)
+            convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
         self.assertIn("ML_SERVICE_API_KEY", str(ctx.exception))
 
     def test_missing_site_url_raises(self):
         os.environ["ML_SERVICE_API_KEY"] = "test-key-123"
         os.environ.pop("CONVEX_SITE_URL", None)
         with self.assertRaises(RuntimeError) as ctx:
-            convex_client.post_classification_results("fb1", "social", 0.5)
+            convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
         self.assertIn("CONVEX_SITE_URL", str(ctx.exception))
 
 
@@ -71,7 +71,12 @@ class TestRequestConstruction(unittest.TestCase):
         mock_client_cls.return_value = mock_client
 
         result = convex_client.post_classification_results(
-            "fb1", "environmental", 0.85, {"locations": ["Chennai"]}
+            "fb1",
+            "environmental",
+            0.85,
+            "keyword",
+            False,
+            {"locations": ["Chennai"]},
         )
 
         self.assertEqual(result["status"], "success")
@@ -90,6 +95,8 @@ class TestRequestConstruction(unittest.TestCase):
                 "feedbackId": "fb1",
                 "category": "environmental",
                 "confidence": 0.85,
+                "method": "keyword",
+                "isModelReady": False,
                 "entities": {"locations": ["Chennai"]},
             },
         )
@@ -104,7 +111,7 @@ class TestRequestConstruction(unittest.TestCase):
         mock_client.__exit__ = MagicMock(return_value=False)
         mock_client_cls.return_value = mock_client
 
-        convex_client.post_classification_results("fb1", "social", 0.5)
+        convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
 
         payload = mock_client.post.call_args.kwargs["json"]
         self.assertNotIn("entities", payload)
@@ -120,7 +127,7 @@ class TestRequestConstruction(unittest.TestCase):
         mock_client.__exit__ = MagicMock(return_value=False)
         mock_client_cls.return_value = mock_client
 
-        convex_client.post_classification_results("fb1", "social", 0.5)
+        convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
 
         url = mock_client.post.call_args.args[0]
         self.assertFalse(url.endswith("//"))
@@ -150,20 +157,20 @@ class TestErrorResponseHandling(unittest.TestCase):
     def test_401_invalid_key_raises_runtime_error(self, mock_client_cls):
         mock_client_cls.return_value = self._make_client(401, '{"error": "Invalid API key"}')
         with self.assertRaises(RuntimeError) as ctx:
-            convex_client.post_classification_results("fb1", "social", 0.5)
+            convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
         self.assertIn("401", str(ctx.exception))
 
     @patch("app.convex_client.httpx.Client")
     def test_404_unknown_feedback_raises_runtime_error(self, mock_client_cls):
         mock_client_cls.return_value = self._make_client(404, '{"error": "Feedback not found"}')
         with self.assertRaises(RuntimeError):
-            convex_client.post_classification_results("fb1", "social", 0.5)
+            convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
 
     @patch("app.convex_client.httpx.Client")
     def test_error_message_does_not_contain_api_key(self, mock_client_cls):
         mock_client_cls.return_value = self._make_client(500, '{"error": "boom"}')
         with self.assertRaises(RuntimeError) as ctx:
-            convex_client.post_classification_results("fb1", "social", 0.5)
+            convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
         self.assertNotIn("test-key-123", str(ctx.exception))
 
     @patch("app.convex_client.httpx.Client")
@@ -179,8 +186,44 @@ class TestErrorResponseHandling(unittest.TestCase):
         mock_client.__exit__ = MagicMock(return_value=False)
         mock_client_cls.return_value = mock_client
 
-        result = convex_client.post_classification_results("fb1", "social", 0.5)
+        result = convex_client.post_classification_results("fb1", "social", 0.5, "keyword", False)
         self.assertEqual(result["status"], "duplicate")
+
+    @patch("app.convex_client.time.sleep")
+    @patch("app.convex_client.httpx.Client")
+    def test_retries_transient_server_errors_with_same_idempotency_key(self, mock_client_cls, _mock_sleep):
+        transient = MagicMock(status_code=503)
+        success = MagicMock(status_code=200)
+        success.json.return_value = {"status": "success", "feedbackId": "fb1"}
+        mock_client = MagicMock()
+        mock_client.post.side_effect = [transient, success]
+        mock_client.__enter__ = MagicMock(return_value=mock_client)
+        mock_client.__exit__ = MagicMock(return_value=False)
+        mock_client_cls.return_value = mock_client
+
+        result = convex_client.post_classification_results(
+            "fb1", "social", 0.5, "keyword", False
+        )
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(mock_client.post.call_count, 2)
+        self.assertEqual(
+            mock_client.post.call_args_list[0].kwargs["json"],
+            mock_client.post.call_args_list[1].kwargs["json"],
+        )
+
+    @patch("app.convex_client.time.sleep")
+    @patch("app.convex_client.httpx.Client")
+    def test_does_not_retry_client_errors(self, mock_client_cls, mock_sleep):
+        mock_client_cls.return_value = self._make_client(401, '{"error": "Invalid API key"}')
+
+        with self.assertRaisesRegex(RuntimeError, "HTTP 401"):
+            convex_client.post_classification_results(
+                "fb1", "social", 0.5, "keyword", False
+            )
+
+        self.assertEqual(mock_client_cls.return_value.post.call_count, 1)
+        mock_sleep.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -25,9 +25,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        const session = await authClient.getSession();
-        setIsAuthenticated(!!session.data);
-        setUser(session.data?.user || null);
+        const sessionData = await authClient.getSession();
+        setIsAuthenticated(!!sessionData.data);
+        setUser(sessionData.data?.user || null);
       } catch {
         setIsAuthenticated(false);
         setUser(null);
@@ -36,35 +36,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     checkAuth();
   }, []);
 
-  const signIn = useCallback(
-    async (email: string, password: string, signUp = false) => {
-      const result = signUp
-        ? await authClient.signUp.email({
-            email,
-            password,
-            name: email.split("@")[0],
-          })
-        : await authClient.signIn.email({
-            email,
-            password,
-          });
+  const signIn = useCallback(async (email: string, password: string, signUp = false) => {
+    const result = signUp
+      ? await authClient.signUp.email({
+          email,
+          password,
+          name: email.split("@")[0],
+        })
+      : await authClient.signIn.email({
+          email,
+          password,
+        });
 
-      if (result.error) {
-        throw new Error(result.error.message || "Sign in failed");
-      }
+    if (result.error) {
+      throw new Error(result.error.message || "Sign in failed");
+    }
 
-      const session = await authClient.getSession();
-      if (!session.data || !session.data.user) {
-        setIsAuthenticated(false);
-        setUser(null);
-        throw new Error("Sign in succeeded but no session was returned");
-      }
+    const session = await authClient.getSession();
+    if (!session.data || !session.data.user) {
+      setIsAuthenticated(false);
+      setUser(null);
+      throw new Error("Sign in succeeded but no session was returned");
+    }
 
-      setUser(session.data.user);
-      setIsAuthenticated(true);
-    },
-    [],
-  );
+    setUser(session.data.user);
+    setIsAuthenticated(true);
+
+    if (signUp) {
+      sessionStorage.removeItem("pending_role_assignment");
+    }
+  }, []);
 
   const signOut = useCallback(async () => {
     await authClient.signOut();

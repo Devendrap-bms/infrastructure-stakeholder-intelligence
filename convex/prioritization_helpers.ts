@@ -186,16 +186,30 @@ export function computeUrgencyPublicNeed(
 }
 
 // Compute risk intelligence score (higher risk ≠ lower priority per requirements)
+// Historical analogues provide HISTORICAL_ANALOG evidence but remain unverified
+// They increase awareness score but don't automatically verify current risks
 export function computeRiskIntelligence(
   risks: Array<{ _id: string; riskLevel?: string; status?: string; inherentRiskScore?: number | null }>,
+  historicalAnalogues?: Array<{
+    historicalEvidenceId: string;
+    infrastructureTypes?: string[];
+    relatedCategories?: string[];
+    confidence?: number;
+    evidenceType?: string;
+  }>,
 ): ComponentScore {
   if (risks.length === 0) {
+    const hasAnalogues = !!(historicalAnalogues && historicalAnalogues.length > 0);
     return {
-      score: 50, // Neutral - no risks identified yet
+      score: hasAnalogues ? 55 : 50, // Slightly higher if historical analogues exist
       label: "Risk intelligence",
-      explanation: "No risks identified for this project. This is neutral (not zero) — absence of evidence is not evidence of absence.",
-      dataPoints: ["risk_count: 0"],
-      isInferred: false,
+      explanation: hasAnalogues
+        ? `No risks identified, but ${historicalAnalogues!.length} historical analogue(s) found. These are unverified analogues — they suggest patterns but don't verify current risks.`
+        : "No risks identified for this project. This is neutral (not zero) — absence of evidence is not evidence of absence.",
+      dataPoints: hasAnalogues
+        ? [`risk_count: 0`, `historical_analogues: ${historicalAnalogues!.length}`]
+        : ["risk_count: 0"],
+      isInferred: hasAnalogues,
       missingData: true,
     };
   }
@@ -205,12 +219,17 @@ export function computeRiskIntelligence(
   const totalRisks = acceptedRisks.length;
 
   if (totalRisks === 0) {
+    const hasAnalogues = !!(historicalAnalogues && historicalAnalogues.length > 0);
     return {
-      score: 50,
+      score: hasAnalogues ? 55 : 50,
       label: "Risk intelligence",
-      explanation: `${risks.length} risks identified but none accepted (all pending review or rejected). Neutral score until risks are reviewed.`,
-      dataPoints: [`total_risks: ${risks.length}`, `accepted_risks: 0`],
-      isInferred: false,
+      explanation: hasAnalogues
+        ? `${risks.length} risks identified but none accepted; ${historicalAnalogues!.length} historical analogue(s) found. Analogues are unverified — they suggest patterns but don't verify current risks.`
+        : `${risks.length} risks identified but none accepted (all pending review or rejected). Neutral score until risks are reviewed.`,
+      dataPoints: hasAnalogues
+        ? [`total_risks: ${risks.length}`, `accepted_risks: 0`, `historical_analogues: ${historicalAnalogues!.length}`]
+        : [`total_risks: ${risks.length}`, `accepted_risks: 0`],
+      isInferred: hasAnalogues,
       missingData: false,
     };
   }
@@ -229,17 +248,31 @@ export function computeRiskIntelligence(
   const avgWeight = weightedSum / totalRisks;
   const score = Math.round(Math.min(100, 40 + avgWeight * 50 + Math.min(totalRisks, 10) * 3));
 
+  const analogueCount = historicalAnalogues?.length ?? 0;
+
   const dataPoints = [
     `accepted_risks: ${totalRisks}`,
     `risk_levels: ${Object.entries(riskLevelCounts).map(([k, v]) => `${k}=${v}`).join(", ")}`,
   ];
+  if (analogueCount > 0) {
+    dataPoints.push(`historical_analogues: ${analogueCount}`);
+  }
+
+  const explanationParts = [
+    `${totalRisks} accepted risks across levels.`,
+    "Score reflects risk awareness (not automatic deprioritization).",
+    "High-need projects with risks still rank high; risks must be presented clearly for official review.",
+  ];
+  if (analogueCount > 0) {
+    explanationParts.push(`${analogueCount} historical analogue(s) found. These are unverified analogues — they suggest patterns from past projects but don't verify current risks.`);
+  }
 
   return {
     score,
     label: "Risk intelligence",
-    explanation: `${totalRisks} accepted risks across levels. Score reflects risk awareness (not automatic deprioritization). High-need projects with risks still rank high; risks must be presented clearly for official review.`,
+    explanation: explanationParts.join(" "),
     dataPoints,
-    isInferred: false,
+    isInferred: analogueCount > 0 || false,
     missingData: false,
   };
 }

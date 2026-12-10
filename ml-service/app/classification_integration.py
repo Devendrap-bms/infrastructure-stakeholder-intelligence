@@ -191,6 +191,8 @@ def submit_classification(
             feedback_id=feedback_id,
             category=classification_result.category,
             confidence=classification_result.confidence,
+            method=classification_result.method,
+            is_model_ready=classification_result.isModelReady,
             entities=entities_dict,
         )
     except RuntimeError as e:

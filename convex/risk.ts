@@ -1,14 +1,15 @@
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
-import { mutation, query, internalAction } from "./_generated/server";
-import { authComponent } from "./auth";
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { internalAction, mutation, query } from "./_generated/server";
+import { authComponent } from "./auth";
+import { requireEvidenceReference } from "./evidenceReferences";
 import {
   checkUserAuthorized,
   checkUserProjectRole,
   computeInherentRiskScore,
-  getRiskLevelFromScore,
   generateRiskCandidatesInternal,
+  getRiskLevelFromScore,
   validateGraphEntities,
 } from "./riskInternal";
 
@@ -16,11 +17,12 @@ type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "analyst" | "planner" | "admin";
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;
   createdAt: number;
+  departmentId?: Id<"departments">;
 };
 
 type Likelihood = 1 | 2 | 3 | 4 | 5;
@@ -59,6 +61,49 @@ const RISK_LEVEL_LABELS: Record<RiskLevel, string> = {
   critical: "Critical",
   INSUFFICIENT_DATA: "Insufficient Data",
 };
+
+async function requireMitigationProjectAccess(
+  ctx: any,
+  projectId: string,
+  currentUser: AppUser,
+  allowedRoles: AppUser["role"][],
+): Promise<any> {
+  if (!allowedRoles.includes(currentUser.role)) {
+    throw new Error(
+      "Unauthorized: Application role cannot perform this mitigation action",
+    );
+  }
+
+  const project = await ctx.db.get(projectId);
+  if (!project) throw new Error("Project not found");
+
+  if (currentUser.role === "admin") return project;
+
+  if (currentUser.role === "department_admin") {
+    if (
+      !project.departmentId ||
+      currentUser.departmentId !== project.departmentId
+    ) {
+      throw new Error("Unauthorized: Department scope required");
+    }
+    return project;
+  }
+
+  if (currentUser.role === "analyst") {
+    return project;
+  }
+
+  const accessLevel = await checkUserProjectRole(
+    ctx,
+    projectId,
+    currentUser,
+  );
+  if (accessLevel === "none") {
+    throw new Error("Unauthorized: Project access required");
+  }
+
+  return project;
+}
 
 const _RISK_LEVEL_THRESHOLDS = {
   low: { max: 20 },
@@ -210,10 +255,12 @@ export const identifyRisk = mutation({
 
     // Validate evidence reference exists and get the evidence record
     let evidenceRecord: any = null;
-
-    if (args.evidenceRef.toString().startsWith("documents")) {
-      const docId = args.evidenceRef as Id<"documents">;
-      evidenceRecord = await ctx.db.get("documents", docId);
+    const evidenceReference = requireEvidenceReference(
+      ctx.db,
+      args.evidenceRef.toString(),
+    );
+    if (evidenceReference.table === "documents") {
+      evidenceRecord = await ctx.db.get("documents", evidenceReference.id);
       if (!evidenceRecord) {
         throw new Error("Document evidence not found");
       }
@@ -229,9 +276,11 @@ export const identifyRisk = mutation({
           "Document evidence must have evidenceType 'verified_fact' or 'reported_concern'",
         );
       }
-    } else if (args.evidenceRef.toString().startsWith("citizen_feedback")) {
-      const feedbackId = args.evidenceRef as Id<"citizen_feedback">;
-      evidenceRecord = await ctx.db.get("citizen_feedback", feedbackId);
+    } else if (evidenceReference.table === "citizen_feedback") {
+      evidenceRecord = await ctx.db.get(
+        "citizen_feedback",
+        evidenceReference.id,
+      );
       if (!evidenceRecord) {
         throw new Error("Citizen feedback evidence not found");
       }
@@ -247,8 +296,10 @@ export const identifyRisk = mutation({
         );
       }
     } else {
-      const historicalId = args.evidenceRef as Id<"historical_evidence">;
-      evidenceRecord = await ctx.db.get("historical_evidence", historicalId);
+      evidenceRecord = await ctx.db.get(
+        "historical_evidence",
+        evidenceReference.id,
+      );
       if (!evidenceRecord) {
         throw new Error("Historical evidence not found");
       }
@@ -327,21 +378,25 @@ export const identifyRisk = mutation({
     let evidenceStrength: "verified" | "unverified" = "unverified";
     let verificationStatus: "verified" | "unverified" = "unverified";
 
-    if (args.evidenceRef.toString().startsWith("documents")) {
+    if (evidenceReference.table === "documents") {
       // Check for explicit verification in evidence_verifications table, not processing status
       const verificationRecord = await ctx.db
         .query("evidence_verifications")
-        .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", args.evidenceRef))
+        .withIndex("by_evidence", (q: any) =>
+          q.eq("evidenceRef", args.evidenceRef),
+        )
         .first();
       if (verificationRecord) {
         evidenceStrength = "verified";
         verificationStatus = "verified";
       }
-    } else if (args.evidenceRef.toString().startsWith("citizen_feedback")) {
+    } else if (evidenceReference.table === "citizen_feedback") {
       // Check for explicit verification in evidence_verifications table, not human review status
       const verificationRecord = await ctx.db
         .query("evidence_verifications")
-        .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", args.evidenceRef))
+        .withIndex("by_evidence", (q: any) =>
+          q.eq("evidenceRef", args.evidenceRef),
+        )
         .first();
       if (verificationRecord) {
         evidenceStrength = "verified";
@@ -354,21 +409,21 @@ export const identifyRisk = mutation({
     }
 
     // Derive sourceEvidenceType from the actual evidence source, not caller-supplied
-    const derivedSourceEvidenceType = args.evidenceRef
-      .toString()
-      .startsWith("documents")
-      ? "verified_fact"
-      : args.evidenceRef.toString().startsWith("citizen_feedback")
-        ? "reported_concern"
-        : "unverified_hypothesis";
+    const derivedSourceEvidenceType =
+      evidenceReference.table === "documents"
+        ? "verified_fact"
+        : evidenceReference.table === "citizen_feedback"
+          ? "reported_concern"
+          : "unverified_hypothesis";
 
     await ctx.db.insert("evidence_items", {
       riskId,
-      evidenceType: args.evidenceRef.toString().startsWith("documents")
-        ? "DOCUMENTED"
-        : args.evidenceRef.toString().startsWith("citizen_feedback")
-          ? "CITIZEN_VOICE"
-          : "HISTORICAL_ANALOG",
+      evidenceType:
+        evidenceReference.table === "documents"
+          ? "DOCUMENTED"
+          : evidenceReference.table === "citizen_feedback"
+            ? "CITIZEN_VOICE"
+            : "HISTORICAL_ANALOG",
       evidenceRef: args.evidenceRef,
       // Use derived sourceEvidenceType, not caller-supplied
       sourceEvidenceType: derivedSourceEvidenceType,
@@ -792,10 +847,13 @@ export const addEvidence = mutation({
     let evidenceRecord: any = null;
     let derivedEvidenceStrength: "verified" | "unverified" = "unverified";
     let derivedVerificationStatus: "verified" | "unverified" = "unverified";
+    const evidenceReference = requireEvidenceReference(
+      ctx.db,
+      args.evidenceRef.toString(),
+    );
 
-    if (args.evidenceRef.toString().startsWith("documents")) {
-      const docId = args.evidenceRef as Id<"documents">;
-      evidenceRecord = await ctx.db.get("documents", docId);
+    if (evidenceReference.table === "documents") {
+      evidenceRecord = await ctx.db.get("documents", evidenceReference.id);
       if (!evidenceRecord) {
         throw new Error("Document evidence not found");
       }
@@ -807,15 +865,19 @@ export const addEvidence = mutation({
       // Existence of record in evidence_verifications = verified; absence = unverified
       const verificationRecord = await ctx.db
         .query("evidence_verifications")
-        .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", docId))
+        .withIndex("by_evidence", (q: any) =>
+          q.eq("evidenceRef", evidenceReference.id),
+        )
         .first();
       if (verificationRecord) {
         derivedEvidenceStrength = "verified";
         derivedVerificationStatus = "verified";
       }
-    } else if (args.evidenceRef.toString().startsWith("citizen_feedback")) {
-      const feedbackId = args.evidenceRef as Id<"citizen_feedback">;
-      evidenceRecord = await ctx.db.get("citizen_feedback", feedbackId);
+    } else if (evidenceReference.table === "citizen_feedback") {
+      evidenceRecord = await ctx.db.get(
+        "citizen_feedback",
+        evidenceReference.id,
+      );
       if (!evidenceRecord) {
         throw new Error("Citizen feedback evidence not found");
       }
@@ -827,15 +889,19 @@ export const addEvidence = mutation({
       // Existence of record in evidence_verifications = verified; absence = unverified
       const verificationRecord = await ctx.db
         .query("evidence_verifications")
-        .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", feedbackId))
+        .withIndex("by_evidence", (q: any) =>
+          q.eq("evidenceRef", evidenceReference.id),
+        )
         .first();
       if (verificationRecord) {
         derivedEvidenceStrength = "verified";
         derivedVerificationStatus = "verified";
       }
     } else {
-      const historicalId = args.evidenceRef as Id<"historical_evidence">;
-      evidenceRecord = await ctx.db.get("historical_evidence", historicalId);
+      evidenceRecord = await ctx.db.get(
+        "historical_evidence",
+        evidenceReference.id,
+      );
       if (!evidenceRecord) {
         throw new Error("Historical evidence not found");
       }
@@ -857,9 +923,9 @@ export const addEvidence = mutation({
 
     // Prevent caller from misrepresenting source evidence provenance
     let expectedEvidenceType: string;
-    if (args.evidenceRef.toString().startsWith("documents")) {
+    if (evidenceReference.table === "documents") {
       expectedEvidenceType = "DOCUMENTED";
-    } else if (args.evidenceRef.toString().startsWith("citizen_feedback")) {
+    } else if (evidenceReference.table === "citizen_feedback") {
       expectedEvidenceType = "CITIZEN_VOICE";
     } else {
       expectedEvidenceType = "HISTORICAL_ANALOG";
@@ -871,13 +937,12 @@ export const addEvidence = mutation({
     }
 
     // Derive sourceEvidenceType from the actual evidence source, not caller-supplied
-    const derivedSourceEvidenceType = args.evidenceRef
-      .toString()
-      .startsWith("documents")
-      ? "verified_fact"
-      : args.evidenceRef.toString().startsWith("citizen_feedback")
-        ? "reported_concern"
-        : "unverified_hypothesis";
+    const derivedSourceEvidenceType =
+      evidenceReference.table === "documents"
+        ? "verified_fact"
+        : evidenceReference.table === "citizen_feedback"
+          ? "reported_concern"
+          : "unverified_hypothesis";
 
     const now = Date.now();
 
@@ -973,26 +1038,17 @@ export const createMitigationCandidate = mutation({
     supportingEvidencePassage: v.optional(v.string()),
     notes: v.optional(v.string()),
   },
-  handler: async (ctx: any, args) => {
+  handler: async (ctx, args) => {
     const currentUser = await checkUserAuthorized(ctx);
 
     const risk = await ctx.db.get("risks", args.riskId);
     if (!risk) throw new Error("Risk not found");
-
-    const accessLevel = await checkUserProjectRole(
+    await requireMitigationProjectAccess(
       ctx,
       risk.projectId,
       currentUser,
+      ["analyst", "admin"],
     );
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
-
-    if (accessLevel === "viewer") {
-      throw new Error(
-        "Unauthorized: Viewer cannot create mitigation candidate",
-      );
-    }
 
     const templateMitigation = await ctx.db.get(
       "mitigations",
@@ -1013,20 +1069,26 @@ export const createMitigationCandidate = mutation({
     // Validate supporting evidence if provided
     if (args.supportingEvidenceRef) {
       let evidenceRecord: any = null;
-      if (args.supportingEvidenceRef.toString().startsWith("documents")) {
-        const docId = args.supportingEvidenceRef as Id<"documents">;
-        evidenceRecord = await ctx.db.get("documents", docId);
+      const supportingEvidenceReference = requireEvidenceReference(
+        ctx.db,
+        args.supportingEvidenceRef.toString(),
+      );
+      if (supportingEvidenceReference.table === "documents") {
+        evidenceRecord = await ctx.db.get(
+          "documents",
+          supportingEvidenceReference.id,
+        );
         if (!evidenceRecord) {
           throw new Error("Document evidence not found");
         }
         if (evidenceRecord.projectId !== risk.projectId) {
           throw new Error("Document does not belong to this project");
         }
-      } else if (
-        args.supportingEvidenceRef.toString().startsWith("citizen_feedback")
-      ) {
-        const feedbackId = args.supportingEvidenceRef as Id<"citizen_feedback">;
-        evidenceRecord = await ctx.db.get("citizen_feedback", feedbackId);
+      } else if (supportingEvidenceReference.table === "citizen_feedback") {
+        evidenceRecord = await ctx.db.get(
+          "citizen_feedback",
+          supportingEvidenceReference.id,
+        );
         if (!evidenceRecord) {
           throw new Error("Citizen feedback evidence not found");
         }
@@ -1034,9 +1096,10 @@ export const createMitigationCandidate = mutation({
           throw new Error("Citizen feedback does not belong to this project");
         }
       } else {
-        const historicalId =
-          args.supportingEvidenceRef as Id<"historical_evidence">;
-        evidenceRecord = await ctx.db.get("historical_evidence", historicalId);
+        evidenceRecord = await ctx.db.get(
+          "historical_evidence",
+          supportingEvidenceReference.id,
+        );
         if (!evidenceRecord) {
           throw new Error("Historical evidence not found");
         }
@@ -1054,6 +1117,18 @@ export const createMitigationCandidate = mutation({
       .query("risk_mitigations")
       .withIndex("by_risk", (q: any) => q.eq("riskId", args.riskId))
       .collect();
+
+    const duplicate = existingMitigations.find(
+      (candidate: any) =>
+        candidate.existingMitigationRef === args.mitigationId &&
+        candidate.status !== "rejected",
+    );
+    if (duplicate) {
+      return {
+        candidateId: duplicate._id,
+        duplicate: true,
+      };
+    }
 
     // Check if any existing mitigation references a template with matching category
     let hasImplementedMitigation = false;
@@ -1117,15 +1192,12 @@ export const getMitigationsForRisk = query({
 
     const risk = await ctx.db.get("risks", args.riskId);
     if (!risk) throw new Error("Risk not found");
-
-    const accessLevel = await checkUserProjectRole(
+    await requireMitigationProjectAccess(
       ctx,
       risk.projectId,
       currentUser,
+      ["admin", "department_admin", "project_manager", "analyst"],
     );
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
 
     const mitigations = await ctx.db
       .query("risk_mitigations")
@@ -1149,19 +1221,12 @@ export const approveMitigation = mutation({
 
     const risk = await ctx.db.get("risks", mitigation.riskId);
     if (!risk) throw new Error("Associated risk not found");
-
-    const accessLevel = await checkUserProjectRole(
+    await requireMitigationProjectAccess(
       ctx,
       risk.projectId,
       currentUser,
+      ["admin", "department_admin", "project_manager"],
     );
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
-
-    if (accessLevel === "viewer") {
-      throw new Error("Unauthorized: Viewer cannot approve mitigation");
-    }
 
     // Approval does NOT imply implementation
     if (mitigation.status !== "proposed") {
@@ -1191,7 +1256,7 @@ export const approveMitigation = mutation({
 export const rejectMitigation = mutation({
   args: {
     mitigationId: v.id("risk_mitigations"),
-    notes: v.optional(v.string()),
+    notes: v.string(),
   },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
@@ -1201,18 +1266,15 @@ export const rejectMitigation = mutation({
 
     const risk = await ctx.db.get("risks", mitigation.riskId);
     if (!risk) throw new Error("Associated risk not found");
-
-    const accessLevel = await checkUserProjectRole(
+    await requireMitigationProjectAccess(
       ctx,
       risk.projectId,
       currentUser,
+      ["admin", "department_admin", "project_manager"],
     );
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
 
-    if (accessLevel === "viewer") {
-      throw new Error("Unauthorized: Viewer cannot reject mitigation");
+    if (args.notes.trim().length === 0) {
+      throw new Error("Rejection reason is required");
     }
 
     // State machine: only proposed or approved mitigations can be rejected.
@@ -1234,9 +1296,10 @@ export const rejectMitigation = mutation({
           action: "rejected",
           performedBy: currentUser.authId,
           performedAt: now,
-          notes: args.notes,
+          notes: args.notes.trim(),
         },
       ],
+      rejectionReason: args.notes.trim(),
     });
 
     return { success: true };
@@ -1250,6 +1313,7 @@ export const implementMitigation = mutation({
       v.id("documents"),
       v.id("citizen_feedback"),
     ),
+    implementationAssignedTo: v.optional(v.string()),
     notes: v.optional(v.string()),
   },
   handler: async (ctx: any, args) => {
@@ -1260,19 +1324,12 @@ export const implementMitigation = mutation({
 
     const risk = await ctx.db.get("risks", mitigation.riskId);
     if (!risk) throw new Error("Associated risk not found");
-
-    const accessLevel = await checkUserProjectRole(
+    await requireMitigationProjectAccess(
       ctx,
       risk.projectId,
       currentUser,
+      ["admin", "department_admin", "project_manager"],
     );
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
-
-    if (accessLevel === "viewer") {
-      throw new Error("Unauthorized: Viewer cannot implement mitigation");
-    }
 
     // Must be approved before implementation
     if (mitigation.status !== "approved") {
@@ -1281,9 +1338,15 @@ export const implementMitigation = mutation({
 
     // Validate implementation evidence
     let evidenceRecord: any = null;
-    if (args.implementationEvidenceRef.toString().startsWith("documents")) {
-      const docId = args.implementationEvidenceRef as Id<"documents">;
-      evidenceRecord = await ctx.db.get("documents", docId);
+    const implementationEvidenceReference = requireEvidenceReference(
+      ctx.db,
+      args.implementationEvidenceRef.toString(),
+    );
+    if (implementationEvidenceReference.table === "documents") {
+      evidenceRecord = await ctx.db.get(
+        "documents",
+        implementationEvidenceReference.id,
+      );
       if (!evidenceRecord) {
         throw new Error("Document evidence not found");
       }
@@ -1293,9 +1356,15 @@ export const implementMitigation = mutation({
         );
       }
     } else {
-      const feedbackId =
-        args.implementationEvidenceRef as Id<"citizen_feedback">;
-      evidenceRecord = await ctx.db.get("citizen_feedback", feedbackId);
+      if (implementationEvidenceReference.table !== "citizen_feedback") {
+        throw new Error(
+          "Implementation evidence must be a document or citizen feedback record",
+        );
+      }
+      evidenceRecord = await ctx.db.get(
+        "citizen_feedback",
+        implementationEvidenceReference.id,
+      );
       if (!evidenceRecord) {
         throw new Error("Citizen feedback evidence not found");
       }
@@ -1307,10 +1376,29 @@ export const implementMitigation = mutation({
     }
 
     const now = Date.now();
+    const assignedTo = args.implementationAssignedTo ?? currentUser.authId;
+    if (assignedTo !== currentUser.authId) {
+      const assignedUser = await ctx.db
+        .query("user")
+        .withIndex("authId", (q: any) => q.eq("authId", assignedTo))
+        .first();
+      if (
+        !assignedUser ||
+        !["admin", "department_admin", "project_manager"].includes(
+          assignedUser.role,
+        )
+      ) {
+        throw new Error(
+          "Implementation assignee must be an authorized official",
+        );
+      }
+    }
 
     await ctx.db.patch(args.mitigationId, {
       status: "implemented",
       implementationEvidenceRef: args.implementationEvidenceRef,
+      implementationAssignedTo: assignedTo,
+      implementationAssignedAt: now,
       updatedAt: now,
       reviewHistory: [
         ...mitigation.reviewHistory,
@@ -1324,6 +1412,299 @@ export const implementMitigation = mutation({
     });
 
     return { success: true };
+  },
+});
+
+export const recordMitigationMeasurement = mutation({
+  args: {
+    riskId: v.id("risks"),
+    mitigationId: v.id("risk_mitigations"),
+    metricName: v.string(),
+    metricDefinition: v.string(),
+    unit: v.string(),
+    baselineValue: v.optional(v.number()),
+    postValue: v.optional(v.number()),
+    baselineMeasuredAt: v.optional(v.number()),
+    postMeasuredAt: v.optional(v.number()),
+    measurementSource: v.string(),
+    supportingEvidenceRef: v.union(
+      v.id("documents"),
+      v.id("citizen_feedback"),
+    ),
+    measurementMethod: v.string(),
+    limitations: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const risk = await ctx.db.get("risks", args.riskId);
+    if (!risk) throw new Error("Risk not found");
+    const mitigation = await ctx.db.get(
+      "risk_mitigations",
+      args.mitigationId,
+    );
+    if (!mitigation) throw new Error("Mitigation not found");
+    if (mitigation.riskId !== args.riskId) {
+      throw new Error("Mitigation does not belong to this risk");
+    }
+    await requireMitigationProjectAccess(
+      ctx,
+      risk.projectId,
+      currentUser,
+      ["admin", "department_admin", "project_manager", "analyst"],
+    );
+    if (mitigation.status !== "implemented") {
+      throw new Error("Measurements require an implemented mitigation");
+    }
+    if (args.metricName.trim().length === 0) {
+      throw new Error("Metric name is required");
+    }
+    if (args.metricDefinition.trim().length === 0) {
+      throw new Error("Metric definition is required");
+    }
+    if (args.unit.trim().length === 0) {
+      throw new Error("Measurement unit is required");
+    }
+    if (args.measurementSource.trim().length === 0) {
+      throw new Error("Measurement source is required");
+    }
+    if (args.measurementMethod.trim().length === 0) {
+      throw new Error("Measurement method is required");
+    }
+
+    const evidence = await ctx.db.get(args.supportingEvidenceRef);
+    if (!evidence || evidence.projectId !== risk.projectId) {
+      throw new Error(
+        "Measurement evidence must belong to the same project",
+      );
+    }
+
+    const existing = await ctx.db
+      .query("mitigation_measurements")
+      .withIndex("by_mitigation", (q: any) =>
+        q.eq("mitigationId", args.mitigationId),
+      )
+      .collect();
+    const duplicate = existing.find(
+      (record: any) =>
+        record.metricName === args.metricName.trim() &&
+        record.unit === args.unit.trim(),
+    );
+    if (duplicate) {
+      return {
+        measurementId: duplicate._id,
+        duplicate: true,
+        effectivenessCalculated: false,
+        residualRiskCalculated: false,
+      };
+    }
+
+    const now = Date.now();
+    const measurementId = await ctx.db.insert("mitigation_measurements", {
+      riskId: args.riskId,
+      mitigationId: args.mitigationId,
+      metricName: args.metricName.trim(),
+      metricDefinition: args.metricDefinition.trim(),
+      unit: args.unit.trim(),
+      baselineValue: args.baselineValue,
+      postValue: args.postValue,
+      baselineMeasuredAt: args.baselineMeasuredAt,
+      postMeasuredAt: args.postMeasuredAt,
+      measurementSource: args.measurementSource.trim(),
+      supportingEvidenceRef: args.supportingEvidenceRef,
+      measurementMethod: args.measurementMethod.trim(),
+      limitations: args.limitations?.trim() || undefined,
+      recordedBy: currentUser.authId,
+      recordedAt: now,
+      verificationStatus: "pending",
+      reviewHistory: [
+        {
+          action: "recorded",
+          performedBy: currentUser.authId,
+          performedAt: now,
+        },
+      ],
+    });
+
+    return {
+      measurementId,
+      duplicate: false,
+      effectivenessCalculated: false,
+      residualRiskCalculated: false,
+    };
+  },
+});
+
+export const verifyMitigationMeasurement = mutation({
+  args: {
+    measurementId: v.id("mitigation_measurements"),
+    status: v.union(v.literal("verified"), v.literal("rejected")),
+    notes: v.string(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const measurement = await ctx.db.get(
+      "mitigation_measurements",
+      args.measurementId,
+    );
+    if (!measurement) throw new Error("Measurement not found");
+    const risk = await ctx.db.get("risks", measurement.riskId);
+    if (!risk) throw new Error("Associated risk not found");
+    await requireMitigationProjectAccess(
+      ctx,
+      risk.projectId,
+      currentUser,
+      ["analyst", "admin"],
+    );
+    if (args.notes.trim().length === 0) {
+      throw new Error("Measurement verification notes are required");
+    }
+    if (measurement.verificationStatus !== "pending") {
+      throw new Error("Measurement verification is already finalized");
+    }
+    if (
+      args.status === "verified" &&
+      (
+        measurement.baselineValue === undefined ||
+        measurement.postValue === undefined ||
+        measurement.baselineMeasuredAt === undefined ||
+        measurement.postMeasuredAt === undefined
+      )
+    ) {
+      throw new Error(
+        "Verified measurements require baseline and post measurements with dates",
+      );
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(args.measurementId, {
+      verificationStatus: args.status,
+      verifiedBy: currentUser.authId,
+      verifiedAt: now,
+      reviewHistory: [
+        ...measurement.reviewHistory,
+        {
+          action: args.status,
+          performedBy: currentUser.authId,
+          performedAt: now,
+          notes: args.notes.trim(),
+        },
+      ],
+    });
+
+    return {
+      success: true,
+      effectivenessCalculated: false,
+      residualRiskCalculated: false,
+    };
+  },
+});
+
+export const correctMitigationMeasurement = mutation({
+  args: {
+    measurementId: v.id("mitigation_measurements"),
+    baselineValue: v.optional(v.number()),
+    postValue: v.optional(v.number()),
+    baselineMeasuredAt: v.optional(v.number()),
+    postMeasuredAt: v.optional(v.number()),
+    measurementSource: v.optional(v.string()),
+    supportingEvidenceRef: v.optional(
+      v.union(v.id("documents"), v.id("citizen_feedback")),
+    ),
+    measurementMethod: v.optional(v.string()),
+    limitations: v.optional(v.string()),
+    notes: v.string(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const measurement = await ctx.db.get(
+      "mitigation_measurements",
+      args.measurementId,
+    );
+    if (!measurement) throw new Error("Measurement not found");
+    const risk = await ctx.db.get("risks", measurement.riskId);
+    if (!risk) throw new Error("Associated risk not found");
+    await requireMitigationProjectAccess(
+      ctx,
+      risk.projectId,
+      currentUser,
+      ["analyst", "admin", "project_manager", "department_admin"],
+    );
+    if (args.notes.trim().length === 0) {
+      throw new Error("Measurement correction reason is required");
+    }
+
+    if (
+      args.supportingEvidenceRef &&
+      (await ctx.db.get(args.supportingEvidenceRef))?.projectId !==
+        risk.projectId
+    ) {
+      throw new Error(
+        "Measurement evidence must belong to the same project",
+      );
+    }
+
+    const updates: Record<string, any> = {
+      verificationStatus: "pending",
+      reviewHistory: [
+        ...measurement.reviewHistory,
+        {
+          action: "corrected",
+          performedBy: currentUser.authId,
+          performedAt: Date.now(),
+          notes: args.notes.trim(),
+        },
+      ],
+    };
+    if (args.baselineValue !== undefined)
+      updates.baselineValue = args.baselineValue;
+    if (args.postValue !== undefined) updates.postValue = args.postValue;
+    if (args.baselineMeasuredAt !== undefined)
+      updates.baselineMeasuredAt = args.baselineMeasuredAt;
+    if (args.postMeasuredAt !== undefined)
+      updates.postMeasuredAt = args.postMeasuredAt;
+    if (args.measurementSource !== undefined)
+      updates.measurementSource = args.measurementSource.trim();
+    if (args.supportingEvidenceRef !== undefined)
+      updates.supportingEvidenceRef = args.supportingEvidenceRef;
+    if (args.measurementMethod !== undefined)
+      updates.measurementMethod = args.measurementMethod.trim();
+    if (args.limitations !== undefined)
+      updates.limitations = args.limitations.trim() || undefined;
+    await ctx.db.patch(args.measurementId, updates);
+
+    return {
+      success: true,
+      effectivenessCalculated: false,
+      residualRiskCalculated: false,
+    };
+  },
+});
+
+export const getMitigationMeasurements = query({
+  args: {
+    mitigationId: v.id("risk_mitigations"),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const mitigation = await ctx.db.get(
+      "risk_mitigations",
+      args.mitigationId,
+    );
+    if (!mitigation) throw new Error("Mitigation not found");
+    const risk = await ctx.db.get("risks", mitigation.riskId);
+    if (!risk) throw new Error("Associated risk not found");
+    await requireMitigationProjectAccess(
+      ctx,
+      risk.projectId,
+      currentUser,
+      ["admin", "department_admin", "project_manager", "analyst"],
+    );
+    return await ctx.db
+      .query("mitigation_measurements")
+      .withIndex("by_mitigation", (q: any) =>
+        q.eq("mitigationId", args.mitigationId),
+      )
+      .collect();
   },
 });
 
@@ -1363,19 +1744,12 @@ export const verifyMitigationEffectiveness = mutation({
 
     const risk = await ctx.db.get("risks", mitigation.riskId);
     if (!risk) throw new Error("Associated risk not found");
-
-    const accessLevel = await checkUserProjectRole(
+    await requireMitigationProjectAccess(
       ctx,
       risk.projectId,
       currentUser,
+      ["analyst", "admin"],
     );
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
-
-    if (accessLevel === "viewer") {
-      throw new Error("Unauthorized: Viewer cannot verify effectiveness");
-    }
 
     // Must be implemented before effectiveness assessment
     if (mitigation.status !== "implemented") {
@@ -1483,19 +1857,12 @@ export const assessResidualRisk = mutation({
 
     const risk = await ctx.db.get("risks", args.riskId);
     if (!risk) throw new Error("Risk not found");
-
-    const accessLevel = await checkUserProjectRole(
+    await requireMitigationProjectAccess(
       ctx,
       risk.projectId,
       currentUser,
+      ["admin", "department_admin", "project_manager", "analyst"],
     );
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
-
-    if (accessLevel === "viewer") {
-      throw new Error("Unauthorized: Viewer cannot assess residual risk");
-    }
 
     // Get all mitigations for this risk
     const mitigations = await ctx.db
@@ -2150,14 +2517,17 @@ const MATCH_THRESHOLDS = {
   WEAK: 0.2,
 } as const;
 
-const ATTRIBUTE_WEIGHTS = {
-  state: 0.15,
-  infrastructureTypes: 0.25,
-  relatedCategories: 0.20,
-  date: 0.10,
-  costMagnitude: 0.15,
-  durationYears: 0.15,
-} as const;
+const HISTORICAL_INFRASTRUCTURE_TERMS: Record<string, string[]> = {
+  railway: ["railway", "rail", "metro", "train"],
+  road_highway: ["road", "highway"],
+  power_transmission: ["power", "transmission", "grid"],
+  water_supply: ["water", "sewerage", "drainage"],
+  gas_pipeline: ["gas", "pipeline"],
+  mining_metallurgy: ["mine", "mining", "mineral", "steel"],
+  industrial_corridor: ["industrial", "corridor", "cluster"],
+  airport_aviation: ["airport", "aviation"],
+  refinery_petrochemical: ["refinery", "petrochemical"],
+};
 
 type MatchStrength = "strong" | "moderate" | "weak";
 
@@ -2177,132 +2547,85 @@ interface HistoricalMatchResult {
  * Compute similarity score between a current project and historical evidence
  * Uses only attributes actually available in both records.
  */
-function computeHistoricalMatchScore(
+export function computeHistoricalMatchScore(
   project: any,
   historical: any,
 ): HistoricalMatchResult {
   const matchingAttributes: string[] = [];
   const contributingFactors: { attribute: string; score: number; reasoning: string }[] = [];
   let totalScore = 0;
+  const normalizeTerms = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/);
+  const containsTerm = (text: string, term: string) => {
+    const terms = normalizeTerms(text);
+    const target = normalizeTerms(term);
+    return target.length > 0 && terms.some((_, index) =>
+      target.every((part, offset) => terms[index + offset] === part),
+    );
+  };
+  const projectText = `${project.name || ""} ${project.description || ""}`;
+  const projectAddress = project.location?.address || "";
+  const matchingInfrastructure = (historical.infrastructureTypes || []).find(
+    (type: string) =>
+      (HISTORICAL_INFRASTRUCTURE_TERMS[type] || []).some((term) =>
+        containsTerm(projectText, term),
+      ),
+  );
 
-  // Match on state/location
-  if (project.state && historical.source.includes(project.state)) {
-    const score = ATTRIBUTE_WEIGHTS.state;
-    totalScore += score;
+  if (!matchingInfrastructure) {
+    return {
+      historicalId: historical._id as Id<"historical_evidence">,
+      matchScore: 0,
+      matchStrength: "weak",
+      matchingAttributes,
+      contributingFactors,
+    };
+  }
+
+  totalScore += 0.55;
+  matchingAttributes.push("infrastructureType");
+  contributingFactors.push({
+    attribute: "infrastructureType",
+    score: 0.55,
+    reasoning: `Project title/description contains an explicit ${matchingInfrastructure} term.`,
+  });
+
+  const stateMatch = (historical.content || "").match(/^State:\s*([^\r\n]+)/im);
+  const historicalState = stateMatch?.[1]?.trim();
+  if (
+    historicalState &&
+    historicalState.toLowerCase() !== "unknown" &&
+    containsTerm(projectAddress, historicalState)
+  ) {
+    totalScore += 0.25;
     matchingAttributes.push("state");
     contributingFactors.push({
       attribute: "state",
-      score,
-      reasoning: `Both project and historical record reference ${project.state}`,
+      score: 0.25,
+      reasoning: `Project address and historical source both identify ${historicalState}.`,
     });
   }
 
-  // Match on infrastructure types
-  if (project.infrastructureTypes && historical.infrastructureTypes) {
-    const projectTypes = Array.isArray(project.infrastructureTypes)
-      ? project.infrastructureTypes
-      : [project.infrastructureTypes];
-    const historicalTypes = historical.infrastructureTypes || [];
-    const overlap = projectTypes.filter((t: string) =>
-      historicalTypes.includes(t),
-    );
-
-    if (overlap.length > 0) {
-      const typeScore = (overlap.length / projectTypes.length) * ATTRIBUTE_WEIGHTS.infrastructureTypes;
-      totalScore += typeScore;
-      matchingAttributes.push("infrastructureTypes");
-      contributingFactors.push({
-        attribute: "infrastructureTypes",
-        score: typeScore,
-        reasoning: `Matching types: ${overlap.join(", ")}`,
-      });
-    }
-  }
-
-  // Match on categories
-  if (project.category && historical.relatedCategories) {
-    const categories = Array.isArray(project.category)
-      ? project.category
-      : [project.category];
-    const historicalCats = historical.relatedCategories || [];
-    const catOverlap = categories.filter((c: string) =>
-      historicalCats.includes(c),
-    );
-
-    if (catOverlap.length > 0) {
-      const catScore = (catOverlap.length / categories.length) * ATTRIBUTE_WEIGHTS.relatedCategories;
-      totalScore += catScore;
-      matchingAttributes.push("relatedCategories");
-      contributingFactors.push({
-        attribute: "relatedCategories",
-        score: catScore,
-        reasoning: `Matching categories: ${catOverlap.join(", ")}`,
-      });
-    }
-  }
-
-  // Match on date range (within 5 years)
-  if (project.startDate && historical.date) {
-    const projDate = new Date(project.startDate);
-    const histDate = new Date(historical.date);
-    const diffYears = Math.abs(projDate.getFullYear() - histDate.getFullYear());
-
-    if (diffYears <= 5) {
-      const dateScore = (1 - diffYears / 10) * ATTRIBUTE_WEIGHTS.date;
+  const projectDate = project.expectedEndDate;
+  const historicalDate =
+    historical.dateTimestamp ??
+    (typeof historical.date === "string" ? Date.parse(historical.date) : NaN);
+  if (
+    typeof projectDate === "number" &&
+    Number.isFinite(historicalDate) &&
+    historicalDate > 0
+  ) {
+    const yearsApart =
+      Math.abs(projectDate - historicalDate) / (365.25 * 24 * 60 * 60 * 1000);
+    if (yearsApart <= 5) {
+      const dateScore = 0.2 * (1 - yearsApart / 5);
       totalScore += dateScore;
-      matchingAttributes.push("date");
+      matchingAttributes.push("completionDate");
       contributingFactors.push({
-        attribute: "date",
+        attribute: "completionDate",
         score: dateScore,
-        reasoning: `Historical project from ${historical.date}, within 5 years`,
+        reasoning: `Project and historical completion dates are ${yearsApart.toFixed(1)} years apart.`,
       });
-    }
-  }
-
-  // Estimate cost magnitude match (both in crores)
-  if (project.estimatedCost && historical.content.includes("Cost")) {
-    const projectCost = typeof project.estimatedCost === "number"
-      ? project.estimatedCost
-      : parseFloat(project.estimatedCost) || 0;
-
-    const costMatch = historical.content.match(/Cost.*?Rs\.?\s*([\d,.]+)/i);
-    if (costMatch) {
-      const histCost = parseFloat(costMatch[1].replace(/[,.]/g, "")) / 1000000; // Convert to crores
-      if (histCost > 0) {
-        const ratio = Math.min(projectCost, histCost) / Math.max(projectCost, histCost);
-        const costScore = ratio * ATTRIBUTE_WEIGHTS.costMagnitude;
-        totalScore += costScore;
-        matchingAttributes.push("costMagnitude");
-        contributingFactors.push({
-          attribute: "costMagnitude",
-          score: costScore,
-          reasoning: `Cost ratio similarity: ${(ratio * 100).toFixed(1)}%`,
-        });
-      }
-    }
-  }
-
-  // Match on duration (within 3 years)
-  if (project.durationYears && historical.content.includes("Completion")) {
-    const projDuration = typeof project.durationYears === "number"
-      ? project.durationYears
-      : parseFloat(project.durationYears) || 0;
-
-    const durationMatch = historical.content.match(/(\d+)\s*(year|yr|month)/i);
-    if (durationMatch) {
-      const histDuration = parseInt(durationMatch[1], 10);
-      const diffYears = Math.abs(projDuration - histDuration);
-
-      if (diffYears <= 3) {
-        const durationScore = (1 - diffYears / 6) * ATTRIBUTE_WEIGHTS.durationYears;
-        totalScore += durationScore;
-        matchingAttributes.push("durationYears");
-        contributingFactors.push({
-          attribute: "durationYears",
-          score: durationScore,
-          reasoning: `Duration similarity: ${histDuration} years`,
-        });
-      }
     }
   }
 
@@ -2451,26 +2774,28 @@ export const createHistoricalRelationship = mutation({
       throw new Error("Relationship already exists between this project and historical evidence");
     }
 
-    // Validate match score is in expected range
-    if (args.matchScore < 0 || args.matchScore > 1) {
-      throw new Error("Match score must be between 0 and 1");
+    // Recompute the match server-side so callers cannot invent confidence or
+    // supporting attributes for a historical relationship.
+    const match = computeHistoricalMatchScore(project, historical);
+    if (match.matchScore < MATCH_THRESHOLDS.WEAK) {
+      throw new Error(
+        "Historical evidence does not meet the minimum supported match threshold",
+      );
     }
 
     const now = Date.now();
 
-    // Build relationship rationale
     const rationale = {
-      matchScore: args.matchScore,
-      matchStrength: args.matchStrength,
-      matchingAttributes: args.matchingAttributes || [],
-      contributingFactors: args.contributingFactors || [],
+      matchScore: match.matchScore,
+      matchStrength: match.matchStrength,
+      matchingAttributes: match.matchingAttributes,
+      contributingFactors: match.contributingFactors,
       sourceProject: project.name,
       historicalRecord: historical.title,
       notes: args.notes,
     };
 
-    // Create relationship
-    const relationshipId = ctx.db.insert("graph_relationships", {
+    const relationshipId = await ctx.db.insert("graph_relationships", {
       projectId: args.projectId,
       sourceType: "project",
       sourceId: args.projectId,
@@ -2480,7 +2805,7 @@ export const createHistoricalRelationship = mutation({
       evidenceRef: args.historicalEvidenceId,
       evidenceType: "unverified_hypothesis",
       sourcePassage: JSON.stringify(rationale),
-      confidence: args.matchScore,
+      confidence: match.matchScore,
       createdAt: now,
       createdBy: currentUser.authId,
     });
@@ -2488,8 +2813,8 @@ export const createHistoricalRelationship = mutation({
     return {
       relationshipId,
       historicalEvidenceId: args.historicalEvidenceId,
-      matchScore: args.matchScore,
-      matchStrength: args.matchStrength,
+      matchScore: match.matchScore,
+      matchStrength: match.matchStrength,
     };
   },
 });

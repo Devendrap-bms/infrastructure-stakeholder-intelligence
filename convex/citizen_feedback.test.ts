@@ -1105,11 +1105,10 @@ describe("Task 6 - Feedback to Risk Intelligence Integration", () => {
         entities: { locations: ["Chennai"] },
       });
 
-      // Verify scheduler was called with correct parameters
+      // Classification schedules graph population; risk generation follows graph writes.
       expect(scheduledCalls.length).toBe(1);
       expect(scheduledCalls[0].delay).toBe(0);
       expect(scheduledCalls[0].args).toEqual({ projectId: "proj_test" });
-      // action is the internal function reference, just verify it was called
       expect(scheduledCalls[0].action).toBeDefined();
     });
 
@@ -1153,7 +1152,7 @@ describe("Task 6 - Feedback to Risk Intelligence Integration", () => {
       expect(scheduledCalls.length).toBe(0);
     });
 
-    it("Should handle scheduler failures gracefully", async () => {
+    it("Should fail classification write-back when graph scheduling fails", async () => {
       const ctx = {
         db: {
           get: vi.fn().mockResolvedValue({ projectId: "proj_test" }),
@@ -1172,8 +1171,6 @@ describe("Task 6 - Feedback to Risk Intelligence Integration", () => {
 
       const { writeClassificationResultsHandler } = await import("./ml_service");
 
-      // The handler awaits scheduler.runAfter, so it will throw if scheduler fails
-      // This is expected behavior - the classification still completes but scheduling fails
       await expect(
         writeClassificationResultsHandler(ctx as any, {
           feedbackId: "fb_test",
@@ -1184,6 +1181,7 @@ describe("Task 6 - Feedback to Risk Intelligence Integration", () => {
           entities: { locations: ["Chennai"] },
         }),
       ).rejects.toThrow("Scheduler unavailable");
+      expect(ctx.scheduler.runAfter).toHaveBeenCalledOnce();
     });
   });
 

@@ -10,13 +10,35 @@ Uses built-in unittest since pytest not in venv.
 """
 
 import platform
+import os
 import unittest
+from unittest.mock import patch
 
 import torch
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.model_service import ModelStatus
+from app.model_service import ModelNotReadyError, ModelStatus
+
+TEST_ML_SERVICE_API_KEY = "test-ml-service-api-key"
+
+
+class AuthenticatedEndpointTestCase(unittest.TestCase):
+    """Base test case for protected ML inference endpoints."""
+
+    def setUp(self):
+        self.original_api_key = os.environ.get("ML_SERVICE_API_KEY")
+        os.environ["ML_SERVICE_API_KEY"] = TEST_ML_SERVICE_API_KEY
+        self.client = TestClient(
+            app,
+            headers={"Authorization": f"Bearer {TEST_ML_SERVICE_API_KEY}"},
+        )
+
+    def tearDown(self):
+        if self.original_api_key is None:
+            os.environ.pop("ML_SERVICE_API_KEY", None)
+        else:
+            os.environ["ML_SERVICE_API_KEY"] = self.original_api_key
 
 
 class TestHealthEndpoint(unittest.TestCase):
@@ -72,11 +94,8 @@ class TestHealthEndpoint(unittest.TestCase):
         self.assertEqual(data["device"], expected_device)
 
 
-class TestDetectLanguageEndpoint(unittest.TestCase):
+class TestDetectLanguageEndpoint(AuthenticatedEndpointTestCase):
     """Tests for POST /detect-language endpoint."""
-
-    def setUp(self):
-        self.client = TestClient(app)
 
     def test_valid_request_returns_200(self):
         """Detection returns 200 with keyword fallback when model not ready."""
@@ -112,11 +131,8 @@ class TestDetectLanguageEndpoint(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
 
-class TestClassifyEndpoint(unittest.TestCase):
+class TestClassifyEndpoint(AuthenticatedEndpointTestCase):
     """Tests for POST /classify endpoint."""
-
-    def setUp(self):
-        self.client = TestClient(app)
 
     def test_valid_request_returns_200(self):
         """Classification returns 200 with keyword fallback when model not ready."""
@@ -163,12 +179,22 @@ class TestClassifyEndpoint(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
+    def test_inference_failure_returns_503_instead_of_fake_unclassified_result(self):
+        with patch(
+            "app.routes.classify",
+            side_effect=ModelNotReadyError("Inference resources unavailable"),
+        ):
+            response = self.client.post(
+                "/classify",
+                json={"texts": ["water quality concern"]},
+            )
 
-class TestExtractEndpoint(unittest.TestCase):
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Inference resources unavailable", response.json()["detail"])
+
+
+class TestExtractEndpoint(AuthenticatedEndpointTestCase):
     """Tests for POST /extract endpoint."""
-
-    def setUp(self):
-        self.client = TestClient(app)
 
     def test_valid_request_returns_200(self):
         """Extraction returns 200 with pattern-based methods when model not ready."""
@@ -184,11 +210,8 @@ class TestExtractEndpoint(unittest.TestCase):
         self.assertIn("infrastructureTypes", data["results"][0])
 
 
-class TestAnalyzeEndpoint(unittest.TestCase):
+class TestAnalyzeEndpoint(AuthenticatedEndpointTestCase):
     """Tests for POST /analyze endpoint."""
-
-    def setUp(self):
-        self.client = TestClient(app)
 
     def test_valid_request_returns_200(self):
         """Analysis returns 200 with keyword fallback when model not ready."""
@@ -228,11 +251,8 @@ class TestAnalyzeEndpoint(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
 
-class TestValidationRules(unittest.TestCase):
+class TestValidationRules(AuthenticatedEndpointTestCase):
     """Tests for validation rules per requirements."""
-
-    def setUp(self):
-        self.client = TestClient(app)
 
     def test_max_text_length_1000(self):
         """Each text limited to 1000 characters."""
@@ -277,6 +297,39 @@ class TestValidationRules(unittest.TestCase):
                 json={"text": text}
             )
             self.assertEqual(response.status_code, 422, f"Text '{text}' should be rejected")
+
+
+class TestProtectedEndpointAuthentication(unittest.TestCase):
+    """Tests for service authentication on inference routes."""
+
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def test_inference_endpoints_reject_missing_and_invalid_credentials(self):
+        with patch.dict(os.environ, {"ML_SERVICE_API_KEY": TEST_ML_SERVICE_API_KEY}):
+            for path, body in (
+                ("/classify", {"texts": ["road damage"]}),
+                ("/extract", {"texts": ["road near village"]}),
+                ("/analyze", {"texts": ["road damage"]}),
+            ):
+                missing = self.client.post(path, json=body)
+                invalid = self.client.post(
+                    path,
+                    json=body,
+                    headers={"Authorization": "Bearer wrong-key"},
+                )
+                self.assertEqual(missing.status_code, 401, path)
+                self.assertEqual(invalid.status_code, 401, path)
+
+    def test_inference_endpoints_fail_closed_when_key_is_unconfigured(self):
+        with patch.dict(os.environ, {"ML_SERVICE_API_KEY": ""}):
+            response = self.client.post(
+                "/classify",
+                json={"texts": ["road damage"]},
+                headers={"Authorization": f"Bearer {TEST_ML_SERVICE_API_KEY}"},
+            )
+
+        self.assertEqual(response.status_code, 503)
 
 
 if __name__ == "__main__":

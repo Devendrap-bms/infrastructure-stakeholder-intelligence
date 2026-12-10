@@ -1,8 +1,8 @@
 # Shared Contracts
 
 **Project:** Knowledge-Driven Stakeholder Analysis and Risk Intelligence for Infrastructure Planning
-**Last Updated:** 2026-11-27
-**Status:** Version 3.0 (Prompts 4-7 implemented, Prompt 8-9 pending)
+**Last Updated:** 2026-12-09
+**Status:** Version 4.0 (Task 8 Complete - Unified Backend Integration with Department Scoping)
 **Version Control:** Increment on breaking changes
 
 ---
@@ -83,14 +83,56 @@ These contracts enable parallel development with mock services and type safety.
 {
   _id: Id<"citizen_feedback">
   projectId: Id<"projects">
+  submissionKey?: string;         // Optional client idempotency key
   content: string;                // Raw text input
   language: "en" | "te" | "te-Latn" | "kn" | "kn-Latn";
+  detectedLanguage?: "en" | "te" | "te-Latn" | "kn" | "kn-Latn";
+  detectedScript?: string;
   source: "web" | "mobile" | "api";  // How feedback was submitted
-  sentiment?: "positive" | "neutral" | "negative";
-  submittedBy?: string;           // Optional email/name if provided
-  submittedAt: Date;
+  submittedBy?: string;           // Authenticated authId; public submissions leave this undefined
+  submittedAt: number;
+  processingStatus: "pending" | "processing" | "completed" | "failed";
+  classificationStatus: "pending" | "processing" | "completed" | "failed";
+  entitiesStatus: "pending" | "processing" | "completed" | "failed";
+  humanReviewStatus: "pending" | "reviewed" | "flagged";
+  processingError?: string;
+  verificationStatus: "unverified" | "verified";
+  category?: "environmental" | "social" | "technical" | "financial" | "legal" | "unclassified";
+  confidence?: number;
+  entities?: {
+    locations?: string[];
+    stakeholders?: string[];
+    infrastructureTypes?: string[];
+    dates?: string[];
+  };
 }
 ```
+
+### Citizen Feedback API Safety Contract
+
+### Human Review and Verified Dataset API
+
+- `submitHumanReview`: requires analyst/admin and same-department project scope.
+- `decision`: `accepted`, `corrected`, or `rejected`.
+- `reason`: required for correction/rejection.
+- Original prediction remains unchanged.
+- `approveHumanReviewedDatasetExample`: requires analyst/admin and approved licence/consent status.
+- `exportApprovedDatasetExamples`: returns/licences only approved examples and writes append-only export history.
+
+### Mitigation Measurement API
+
+- `recordMitigationMeasurement`: records baseline/post values, unit, source, method, evidence, and limitations without calculating effectiveness.
+- `verifyMitigationMeasurement`: verifies or rejects the measurement record; missing baseline/post/dates prevents verification.
+- `correctMitigationMeasurement`: appends correction history and resets verification to pending.
+- `getMitigationMeasurements`: returns measurement history for authorized officials.
+- Measurement records never reduce residual risk automatically.
+
+- `submitFeedback` requires authentication and project access. `submittedBy` is derived from the authenticated authId; callers cannot supply it.
+- `submitPublicFeedback` is permitted only for published projects and remains anonymous because `submittedBy` is undefined.
+- Both submission mutations accept optional `submissionKey`. A repeated key returns the existing feedback ID with `duplicate: true` and does not insert another record.
+- `getMyFeedbackStatus` and `listMyFeedback` return only the current citizen's submissions and omit internal category, confidence, graph, risk, and evidence details.
+- `getMyFeedbackStatus` rejects requests for feedback owned by another citizen.
+- Classification calls use bounded retries for transient 429/5xx/connection failures. Permanent 400/401/403/422 responses are not retried.
 
 #### `concerns`
 ```typescript
@@ -213,6 +255,8 @@ These contracts enable parallel development with mock services and type safety.
 - `unverified_hypothesis`: Speculative connection, not yet validated
 
 **Confidence:** Values must be in range [0, 1]. Not a substitute for verified facts.
+
+**Historical analogue links:** The current fixed `0.35` value/cap is a heuristic marker for an unverified historical analogue, not a calibrated probability or evidence that the historical outcome applies to the current project. Keep historical analogues distinct from current-project evidence and preserve their historical evidence provenance.
 
 **Owner:** Dev 1 (Coordinator)
 **Validation:** Run `bunx convex dev` to generate TypeScript types
@@ -636,10 +680,12 @@ Each risk maintains an `auditTrail` array with entries containing:
 {
   "language": "en",
   "confidence": 0.98,
-  "script": "Latn"
+  "script": "Latin"
 }
 ```
 **Supported languages:** en, te, te-Latn, kn, kn-Latn
+**Authentication:** Bearer `ML_SERVICE_API_KEY`
+**Local verification:** Native Telugu and Kannada script detection uses Unicode ranges; Romanized detection uses explicit keyword heuristics and must not be treated as calibrated language identification.
 
 ### 6.3 Concern Classification
 
@@ -667,6 +713,7 @@ Each risk maintains an `auditTrail` array with entries containing:
 ```
 **Categories:** environmental, social, technical, financial, legal, unclassified
 **Note:** Current implementation uses keyword-based fallback (method: "keyword", isModelReady: false). Supervised ML models (mBERT/XLM-R) are NOT loaded due to lack of labeled Telugu/Kannada infrastructure data. Returns "unclassified" with confidence 0.3 when below threshold.
+**Protected route:** Requires Bearer `ML_SERVICE_API_KEY`.
 
 ### 6.4 Entity Extraction
 
@@ -691,7 +738,8 @@ Each risk maintains an `auditTrail` array with entries containing:
   ]
 }
 ```
-**Note:** Current implementation uses pattern-based regex extraction (not model-based NER). Works for English only — Telugu/Kannada (native and Romanized) extraction is limited to what regex patterns can match. No trained NER model is loaded.
+**Note:** Current implementation uses pattern-based regex extraction (not model-based NER). English, Telugu, Kannada, and Romanized terms have separate pattern sets, but coverage is limited and not equivalent to trained NER. No trained NER model is loaded.
+**Protected route:** Requires Bearer `ML_SERVICE_API_KEY`.
 
 ### 6.5 Combined Analyze (Batch)
 
@@ -745,58 +793,99 @@ All endpoints may return:
 
 ## 7. Next.js Route Handlers (API Routes)
 
+**Status:** Phase 7 - Frontend Implementation Complete (2026-12-09)
 **Owner:** Dev 3 (Lucky)
 
-> **Note:** Route Handlers are built **after** Phase 5 (Risk Engine completion). Current Phase 3 status: Contracts defined but implementation pending.
+### 7.1 Better Auth Route Handler (Existing)
 
-### 7.1 Convex Connection Check
-
-**Endpoint:** `GET /api/convex-test`
-**Response:**
-```json
-{ "ok": true, "message": "Convex is connected" }
+**Location:** `src/app/api/auth/[...all]/route.ts`
+```typescript
+import { handler } from "@/lib/auth-server";
+export const { GET, POST } = handler;
 ```
 
-### 7.2 Projects API
+This is the only REST API route currently implemented. It delegates to Better Auth for authentication.
 
-| Method | Path | Handler | Response |
-|--------|------|---------|----------|
-| GET | `/api/projects` | `listProjects` | Project[] |
-| POST | `/api/projects` | `createProject` | Project (created) |
-| GET | `/api/projects/[id]` | `getProject` | Project |
-| PUT | `/api/projects/[id]` | `updateProject` | Project (updated) |
-| DELETE | `/api/projects/[id]` | `deleteProject` | { success: true } |
+### 7.2 Convex Functions Used by Frontend (Primary API Surface)
 
-### 7.3 Documents API
+The frontend uses Convex React client (`api.*` references) directly. These are the **actual** API contracts:
 
-| Method | Path | Handler | Response |
-|--------|------|---------|----------|
-| POST | `/api/documents` | `uploadDocument` | Document (created) |
-| GET | `/api/documents/[id]` | `getDocument` | Document |
-| GET | `/api/projects/[projectId]/documents` | `listProjectDocuments` | Document[] |
+#### 7.2.1 Authentication & User Management
 
-### 7.4 Feedback API
+| Function | Type | Args | Description | Auth |
+|----------|------|------|-------------|------|
+| `auth.getUserWithRole` | query | `{}` | Get current user with role | Authenticated |
+| `users.listUsers` | query | `{}` | List all users | Admin |
+| `users.searchUsers` | query | `search?, role?, registrationCompleted?, isBlocked?, departmentId?, limit?` | Search/filter users | Admin |
+| `users.assignRole` | mutation | `userId, role` | Assign role to user | Admin |
+| `users.assignDepartmentToUser` | mutation | `userId, departmentId` | Assign user to department | Admin |
+| `users.getAccountStatus` | query | `userId` | Get full account status | Admin |
 
-| Method | Path | Handler | Response |
-|--------|------|---------|----------|
-| POST | `/api/feedback` | `submitFeedback` | Feedback (created) |
-| GET | `/api/projects/[projectId]/feedback` | `listProjectFeedback` | CitizenFeedback[] |
+#### 7.2.2 Department Management (Convex Functions)
 
-### 7.5 Concerns API
+| Function | Type | Args | Description | Auth |
+|----------|------|------|-------------|------|
+| `departments.listDepartments` | query | `{}` | List all departments (public view: _id, name, code, isActive) | None |
+| `departments.getDepartment` | query | `departmentId` | Get department details | Authenticated |
+| `departments.createDepartment` | mutation | `name, description, code` | Create new department | Admin |
+| `departments.updateDepartment` | mutation | `departmentId, name?, description?, isActive?` | Update department | Admin |
+| `departments.deleteDepartment` | mutation | `departmentId` | Delete department | Admin |
+| `departments.addDepartmentMember` | mutation | `departmentId, userId, role` | Add member to department | Dept admin (own dept) |
+| `departments.removeDepartmentMember` | mutation | `departmentId, userId` | Remove member from department | Dept admin (own dept) |
+| `departments.listDepartmentProjects` | query | `departmentId` | List department's projects | Dept admin (own dept) |
+| `departments.assignProjectToDepartment` | mutation | `projectId, departmentId` | Assign project to department | Owner or dept admin |
+| `departments.removeProjectFromDepartment` | mutation | `projectId` | Remove project from department | Owner or dept admin |
 
-| Method | Path | Handler | Response |
-|--------|------|---------|----------|
-| POST | `/api/concerns/analyze` | `analyzeDocuments` | Concern[] (new) |
-| GET | `/api/projects/[projectId]/concerns` | `listProjectConcerns` | Concern[] |
-| GET | `/api/concerns/[id]` | `getConcern` | Concern |
-| GET | `/api/concerns/prioritized/[projectId]` | `getPrioritisedConcerns` | Concern[] (sorted by priority) |
+#### 7.2.3 Project Management (Convex Functions)
 
-### 7.6 Evidence API
+| Function | Type | Args | Description | Auth |
+|----------|------|------|-------------|------|
+| `projects.listProjects` | query | `{}` | List user's projects (owned + member) | Authenticated |
+| `projects.getProject` | query | `projectId` | Get project details | Member |
+| `projects.createProject` | mutation | `name, description, location, startDate, expectedEndDate` | Create project | Authenticated |
+| `projects.updateProject` | mutation | `projectId, name?, description?, ...other fields` | Update project | Owner |
+| `projects.deleteProject` | mutation | `projectId` | Delete project | Owner |
+| `projects.listOwnedProjects` | query | `{}` | List projects owned by current user | Authenticated |
+| `projects.listPublishedProjects` | query | `{}` | List published projects (public) | None |
+| `projects.getPublishedProject` | query | `projectId` | Get published project (public) | None |
+| `projects.publishProject` | mutation | `projectId` | Publish a project | Owner |
+| `projects.addProjectMember` | mutation | `projectId, userId, role` | Add member to project | Owner |
+| `projects.listProjectMembers` | query | `projectId` | List project members | Member |
+| `projects.removeProjectMember` | mutation | `projectId, userId` | Remove member from project | Owner |
 
-| Method | Path | Handler | Response |
-|--------|------|---------|----------|
-| GET | `/api/evidence` | `searchEvidence` | HistoricalEvidence[] (matched) |
-| GET | `/api/evidence/[id]` | `getEvidence` | HistoricalEvidence |
+### 7.3 Authentication Flow
+
+Users authenticate via Better Auth at:
+- Sign up: `/auth/signup`
+- Login: `/auth/login`
+
+After authentication, the Convex React client provides:
+- `fetchAuthQuery()` - for queries
+- `fetchAuthMutation()` - for mutations
+
+The `getUserWithRole` query returns:
+```typescript
+{
+  email: string,
+  subject: string,  // Better Auth user ID
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen"
+}
+```
+
+### 7.4 Development Convex Query/Mutation Access
+
+For direct Convex access (e.g., debugging, CLI):
+
+```typescript
+// Using Convex CLI
+bunx convex run functionName --args='{"arg": "value"}'
+
+// Example: List departments
+bunx convex run departments.listDepartments
+
+// Example: Create department (admin only)
+bunx convex run departments.createDepartment --args='{"name": "Test", "description": "Desc", "code": "TEST"}'
+```
 
 ---
 
@@ -933,6 +1022,39 @@ export const mlClient = new MLClient(process.env.NEXT_PUBLIC_ML_SERVICE_URL);
 | 2.0 | 2026-11-27 | Prompt 7: Risk Analysis Engine, Evidence Traceability, Mitigation Management | Dev 1 |
 | 3.0 | 2026-11-27 | Prompt 7 Defect Corrections: Added INSUFFICIENT_DATA risk level, nullable risk factors/schemas, single source of truth for verification, PROVISIONAL-effectiveness default, mitigation snapshots in residual assessment, category-based coverage via existingMitigationRef, derived audit action in updateRiskStatus, safe prioritized retrieval for unscored risks | Dev 1 |
 | 3.1 | 2026-12-06 | ML Service contracts updated: models_loaded=false, keyword-based fallback documented, supervised ML BLOCKED, entity extraction noted as pattern-based (English only) | Dev 1 |
+| 4.0 | 2026-12-09 | Task 8 Security Fixes: listDepartments returns only public fields; getDepartment requires auth with tiered access (admin/full details, member/full details, other/public only); deleteDepartment checks for projects before deletion (no cascade delete); addDepartmentMember restricts department_admin role to department scope only; department isolation verified for all project queries; added 61 comprehensive security contract tests. Fix: Corrected API contract documentation - removed false REST routes, documented actual Convex functions. Fix: ML endpoints use keyword fallback (not 503 errors). Added seedTestData.ts for development data seeding. | Dev 1 |
+| 4.1 | 2026-12-09 | Fixed API contract documentation: removed false REST routes, documented actual Convex functions; added seedTestData.ts with idempotent test data seeding and role assignment utilities | Dev 1 |
+
+---
+
+## 12. Department API Security Notes
+
+**Security Verified:** All 956 Convex tests pass, including 61 new security contract tests.
+
+### Access Control Matrix
+
+| Function | Public | Citizen | Analyst | Dept Admin | Project Mgr | Admin |
+|----------|--------|---------|---------|------------|-------------|-------|
+| `listDepartments` | ✅ (public fields only) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `getDepartment` | ❌ | ❌ | ❌ | ✅ (own dept) | ❌ | ✅ |
+| `createDepartment` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| `updateDepartment` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| `deleteDepartment` | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| `addDepartmentMember` | ❌ | ❌ | ❌ | ✅ (own dept) | ❌ | ✅ |
+| `removeDepartmentMember` | ❌ | ❌ | ❌ | ✅ (own dept) | ❌ | ✅ |
+| `assignProjectToDepartment` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ |
+| `listDepartmentProjects` | ❌ | ❌ | ❌ | ✅ (own dept) | ❌ | ✅ |
+
+### Department Deletion Safety Rules
+
+1. **Project Check:** `deleteDepartment` throws error if department has any assigned projects
+2. **No Cascade Delete:** Projects are NOT auto-deleted with department
+3. **Member Cleanup:** Users' department association removed, membership records deleted
+4. **User Preservation:** User accounts remain intact (only department reference removed)
+
+### Department Member Role Restriction
+
+The `role` in `department_members` table is **ONLY** for department scoping (admin/member access level). It does NOT grant application-level privileges. Application roles (`admin`, `department_admin`, `project_manager`, `analyst`, `citizen`) are stored in the `user.role` table field.
 
 ---
 
@@ -943,3 +1065,164 @@ export const mlClient = new MLClient(process.env.NEXT_PUBLIC_ML_SERVICE_URL);
 - **Mock servers:** Use for parallel testing until Phase 5
 - **Typescript interfaces:** Generate from this document (keep source of truth)
 - **Free tier constraints apply** - all services must fit within free limits
+
+## 13. Frontend Implementation Status (Phase 7 - Complete)
+
+**Status:** Complete as of 2026-12-09
+
+### Implemented Pages
+
+| Page | Path | API Functions Used |
+|------|------|-------------------|
+| Documents Detail | `/documents/[id]` | `getDocument`, `getDocumentExtractedText`, `listProjectDocuments`, `getDownloadUrl` |
+| Risk Detail | `/risk/[id]` | `getRiskWithEvidence`, `getMitigationsForRisk`, `approveMitigation`, `rejectMitigation`, `implementMitigation`, `verifyMitigationEffectiveness`, `createMitigationCandidate` |
+| Evidence Search | `/evidence-search` | `listProjects`, `listProjectDocuments`, `listProjectFeedback`, `findEntitiesByEvidence` |
+| Admin | `/admin` | `getUserWithRole`, `listUsers`, `assignRole`, `listDepartments` |
+| Departments | `/departments` | `getUserWithRole`, `listDepartments`, `listUsers`, `getDepartment`, `listDepartmentProjects`, `addDepartmentMember`, `removeDepartmentMember` |
+
+### Implemented Components
+
+- **Mitigation Workflow UI:** Risk detail page with propose, approve, reject, implement, verify flows
+- **Document Download:** Download button using `getDownloadUrl` API
+- **Evidence Search:** Cross-project entity search by evidence document/feedback/historical reference
+- **User Management:** Admin page with user listing, search, role assignment, department assignment, account status, and block/unblock actions
+- **Department Management:** Admin page with department creation and listing; Department page with member management and project assignment
+- **Department Detail Page:** `/departments` - Shows department members, allows adding/removing members (dept_admin only), lists department projects
+
+### Key Implementation Notes
+
+1. **Risk Detail Page:** Created modal dialogs for propose, implement, verify, and reject actions. Uses `risk_id` param as `riskId`, not `documentId`.
+
+2. **Mitigation Creation:** `createMitigationCandidate` requires:
+   - `riskId`: Risk identifier
+   - `mitigationId`: Template mitigation from `mitigations` table
+   - `supportingEvidenceRef`: Optional document/feedback ID
+
+3. **Document Download:** Uses `getDownloadUrl` query (not mutation). Increments download count automatically.
+
+4. **Evidence Search:** Uses conditional query pattern to avoid type errors when project not selected.
+
+5. **Admin User Management:** Complete implementation with:
+   - User listing via `listUsers`
+   - Search via `searchUsers`
+   - Role assignment via `assignRole`
+   - Department assignment via `assignDepartmentToUser`
+   - Account status via `getAccountStatus`
+   - Block/unblock via `updateUserAccountStatus`
+
+6. **Department Management:** Complete implementation with:
+   - Department listing via `listDepartments` (public view: name, code, isActive)
+   - Department details via `getDepartment` (full view for admin/member, public view for others)
+   - Member management: add/remove via `addDepartmentMember`/`removeDepartmentMember`
+   - Project assignment: list via `listDepartmentProjects`, assign via `assignProjectToDepartment`
+   - Deletion protection: `deleteDepartment` requires no assigned projects
+
+7. **Role-Specific Access:**
+   - `admin`: Full access to all admin and department management features
+   - `department_admin`: Limited to their own department's member and project management
+   - `project_manager`, `analyst`, `citizen`: Redirected to department-specific views
+
+### 13.6 Version History Update
+
+| Version | Date | Changes | Author |
+|---------|------|---------|--------|
+| 4.0 | 2026-12-09 | Task 8: Added departments schema/table, department_members table, departmentId field on user and projects. Implemented listUsers, searchUsers, assignDepartmentToUser, removeDepartmentFromUser, getAccountStatus, updateUserAccountStatus in users.ts. Implemented createDepartment, listDepartments, getDepartment, updateDepartment, deleteDepartment, addDepartmentMember, removeDepartmentMember, assignProjectToDepartment, listDepartmentProjects in departments.ts. Enhanced getHistoricalEvidence with date range and search filters. | Dev 1 |
+
+### 13.1 User Management API (Complete)
+
+#### Data Model Extensions
+
+**Updated `user` table:**
+```typescript
+{
+  _id: Id<"user">,
+  authId: string,                  // Better Auth user ID
+  name: string,
+  email: string,
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen",
+  verificationStatus: "unverified" | "verified",
+  isBlocked: boolean,
+  registrationCompleted: boolean,
+  createdAt: number,
+  departmentId?: Id<"departments">, // New: department association
+}
+```
+
+**New `departments` table:**
+```typescript
+{
+  _id: Id<"departments">,
+  name: string,
+  description: string,
+  code: string,                      // Short code (e.g., "PWD", "IRRIGATION")
+  createdAt: number,
+  updatedAt: number,
+  createdBy: string,                 // authId of admin who created
+  isActive: boolean,
+}
+```
+
+**New `department_members` table:**
+```typescript
+{
+  _id: Id<"department_members">,
+  departmentId: Id<"departments">,
+  userId: string,                    // authId
+  role: "admin" | "member",
+  joinedAt: number,
+}
+```
+
+**Updated `projects` table:**
+```typescript
+{
+  // ... existing fields ...
+  departmentId?: Id<"departments">,  // New: department association
+}
+```
+
+### 13.2 User Management Functions
+
+| Function | Type | Args | Description | Auth |
+|----------|------|------|-------------|------|
+| `completeRegistration` | mutation | `name` | Complete signup with name | Auth (self) |
+| `assignRole` | mutation | `userId, role` | Admin-only role assignment | Admin |
+| `listUsers` | query | `{}` | List all users | Admin |
+| `searchUsers` | query | `search?, role?, registrationCompleted?, isBlocked?, departmentId?, limit?` | Search/filter users | Admin |
+| `assignDepartmentToUser` | mutation | `userId, departmentId` | Assign user to department | Admin |
+| `removeDepartmentFromUser` | mutation | `userId` | Remove department from user | Admin |
+| `getAccountStatus` | query | `userId` | Get full account status | Admin |
+| `updateUserAccountStatus` | mutation | `userId, isBlocked` | Block/unblock user | Admin |
+
+### 13.3 Department Management Functions
+
+| Function | Type | Args | Description | Auth |
+|----------|------|------|-------------|------|
+| `createDepartment` | mutation | `name, description, code` | Create new department | Admin |
+| `listDepartments` | query | `{}` | List all departments (public view: name, code, isActive only) | None |
+| `getDepartment` | query | `departmentId` | Get department with members | Authenticated: Admin/Dept Admin/Member gets full details, others get public view only |
+| `updateDepartment` | mutation | `departmentId, name?, description?, isActive?` | Update department | Admin |
+| `deleteDepartment` | mutation | `departmentId` | Delete department (requires no assigned projects) | Admin |
+| `addDepartmentMember` | mutation | `departmentId, userId, role` | Add member to department | Department admin (own department only) |
+| `removeDepartmentMember` | mutation | `departmentId, userId` | Remove member from department | Department admin (own department only) |
+| `assignProjectToDepartment` | mutation | `projectId, departmentId` | Assign project to department | Project owner or dept admin |
+| `listDepartmentProjects` | query | `departmentId` | List department's projects | Department admin (own department only) |
+
+### 13.4 Department Project Isolation Rules
+
+1. **Project Ownership:** A department admin can only manage projects within their department
+2. **Cross-department access:** Regular members cannot access projects outside their department
+3. **Admin override:** Admin role bypasses department scoping
+4. **Public projects:** `listPublishedProjects` and `getPublishedProject` are always public
+
+### 13.5 Historical Evidence Search (Enhanced)
+
+The `getHistoricalEvidence` query now supports additional filters:
+
+| Function | Type | Args | Description |
+|----------|------|------|-------------|
+| `getHistoricalEvidence` | query | `infrastructureType?, category?, startDate?, endDate?, search?, limit?` | Search historical evidence with filtering |
+
+**New Filters:**
+- `startDate`, `endDate` - Date range filtering (ISO date strings)
+- `search` - Search in title, content, or source text

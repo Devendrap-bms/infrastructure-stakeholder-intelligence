@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { authComponent } from "./auth";
+import { generateUploadUrl } from "./documents";
 
 // Mock Convex environment
 const mockDb = {
@@ -30,11 +32,10 @@ const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_MIME_TYPES = [
   "application/pdf",
   "text/plain",
-  "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
 
-// Document type constants
+// Document type constants (matches schema.ts)
 const DOCUMENT_TYPES = [
   "DPR",
   "EIA",
@@ -43,6 +44,24 @@ const DOCUMENT_TYPES = [
   "SIA",
   "feasibility_report",
   "public_hearing_record",
+  "project_proposal",
+  "technical_design",
+  "engineering_drawings",
+  "structural_design",
+  "boq",
+  "construction_specifications",
+  "tender_notice",
+  "work_order",
+  "contract_agreement",
+  "monthly_progress_report",
+  "inspection_report",
+  "audit_report",
+  "completion_report",
+  "land_acquisition",
+  "noc",
+  "geographical_map",
+  "site_photograph",
+  "supporting_report",
 ] as const;
 
 describe("Documents - Security and Access Controls", () => {
@@ -59,8 +78,42 @@ describe("Documents - Security and Access Controls", () => {
       expect(ALLOWED_MIME_TYPES).toContain("text/plain");
     });
 
-    it("Should accept valid DOC MIME type", () => {
-      expect(ALLOWED_MIME_TYPES).toContain("application/msword");
+    it("Should not claim support for legacy DOC files", () => {
+      expect(ALLOWED_MIME_TYPES).not.toContain("application/msword");
+    });
+
+    it("rejects legacy DOC uploads through the production upload handler", async () => {
+      vi.spyOn(authComponent, "safeGetAuthUser").mockResolvedValue({
+        _id: "auth_user",
+      } as never);
+      mockDb.get.mockResolvedValue({
+        _id: "project_1",
+        ownerId: "auth_user",
+      });
+      mockDb.query.mockImplementation((table: string) => ({
+        withIndex: vi.fn(() => ({
+          first: vi.fn().mockResolvedValue(
+            table === "user"
+              ? {
+                  authId: "auth_user",
+                  role: "project_manager",
+                  isBlocked: false,
+                  registrationCompleted: true,
+                }
+              : null,
+          ),
+        })),
+      }));
+
+      await expect(
+        (generateUploadUrl as any)(_mockCtx(), {
+          projectId: "project_1",
+          fileName: "report.doc",
+          documentType: "DPR",
+          mimeType: "application/msword",
+        }),
+      ).rejects.toThrow("Only PDF, TXT, and DOCX documents are supported");
+      expect(mockStorage.generateUploadUrl).not.toHaveBeenCalled();
     });
 
     it("Should accept valid DOCX MIME type", () => {
@@ -109,6 +162,24 @@ describe("Documents - Security and Access Controls", () => {
         "SIA",
         "feasibility_report",
         "public_hearing_record",
+        "project_proposal",
+        "technical_design",
+        "engineering_drawings",
+        "structural_design",
+        "boq",
+        "construction_specifications",
+        "tender_notice",
+        "work_order",
+        "contract_agreement",
+        "monthly_progress_report",
+        "inspection_report",
+        "audit_report",
+        "completion_report",
+        "land_acquisition",
+        "noc",
+        "geographical_map",
+        "site_photograph",
+        "supporting_report",
       ]);
     });
   });

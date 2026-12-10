@@ -14,11 +14,14 @@ Only classification metadata is sent; no feedback text or API keys are logged.
 """
 
 import os
+import time
 from typing import Any, Optional
 
 import httpx
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
+MAX_RETRIES = 2
+RETRY_BACKOFF_SECONDS = 0.25
 
 
 def get_config() -> dict[str, Optional[str]]:
@@ -33,6 +36,8 @@ def post_classification_results(
     feedback_id: str,
     category: str,
     confidence: float,
+    method: str,
+    is_model_ready: bool,
     entities: Optional[dict[str, list[str]]] = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
@@ -43,8 +48,13 @@ def post_classification_results(
     Raises:
         RuntimeError: configuration missing, or the endpoint rejected the
             request (non-2xx status).
-        httpx.HTTPError: network-level failure.
+        httpx.RequestError: network failure after bounded retries.
     """
+    if method not in {"keyword", "ml_model"}:
+        raise ValueError("method must be 'keyword' or 'ml_model'")
+    if not isinstance(is_model_ready, bool):
+        raise ValueError("is_model_ready must be a boolean")
+
     config = get_config()
     api_key = config["ML_SERVICE_API_KEY"]
     site_url = config["CONVEX_SITE_URL"]
@@ -61,6 +71,8 @@ def post_classification_results(
         "feedbackId": feedback_id,
         "category": category,
         "confidence": confidence,
+        "method": method,
+        "isModelReady": is_model_ready,
     }
     if entities is not None:
         payload["entities"] = entities
@@ -68,13 +80,25 @@ def post_classification_results(
     headers = {"Authorization": f"Bearer {api_key}"}
 
     with httpx.Client(timeout=timeout) as client:
-        response = client.post(url, json=payload, headers=headers)
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = client.post(url, json=payload, headers=headers)
+            except httpx.RequestError:
+                if attempt == MAX_RETRIES:
+                    raise
+                time.sleep(RETRY_BACKOFF_SECONDS * (2**attempt))
+                continue
 
-    if response.status_code >= 400:
-        # Do not include the Authorization header or request payload in errors
-        raise RuntimeError(
-            f"Convex classification write-back failed: "
-            f"HTTP {response.status_code}: {response.text}"
-        )
+            status = response.status_code
+            if status == 429 or status >= 500:
+                if attempt < MAX_RETRIES:
+                    time.sleep(RETRY_BACKOFF_SECONDS * (2**attempt))
+                    continue
+            if not 200 <= status < 300:
+                # The endpoint upserts by feedbackId, so retrying transient failures is idempotent.
+                raise RuntimeError(
+                    f"Convex classification write-back failed: HTTP {status}"
+                )
+            return response.json()
 
-    return response.json()
+    raise RuntimeError("Convex classification write-back exhausted retries")

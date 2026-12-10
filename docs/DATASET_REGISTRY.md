@@ -24,7 +24,7 @@ Research complete for 15+ publicly available datasets across 8 categories. Criti
 | **D04** | **IL-NER** | LTRC / IIIT Hyderabad, CDAC Noida, IIIT Bhubaneswar | hi, ur, or, te | Not yet downloaded | NER: PER, LOC, ORG, MISC | CC-BY-4.0 | **P2** | ⏳ Researched (HuggingFace: `cfilt/il-ner`) |
 | **D05** | **IndicNER** | AI4Bharat / Microsoft | en, as, bn, gu, hi, kn, ml, mr, or, pa, ta, te | **Identical to Naamapadam for te/kn** (verified byte-for-byte) | NER: PER, LOC, ORG (BIO) | CC-BY-4.0 | **P2** | ⚠️ Duplicate — **Not additional data** (HuggingFace: `ai4bharat/indicner`) |
 | **D06** | **WikiAnn (PAN-X)** | Rahimi et al. (PAN-X) / HF `wikiann` | 282 langs incl. en, te, kn | te: 1,000 per split; kn: 100 per split | NER: PER, LOC, ORG | **PENDING VERIFICATION** (HF `wikiann` card: unknown; PAN-X source repo: Apache-2.0) | **P2** | ✅ Downloaded & Inspected (HuggingFace: `wikiann`) |
-| **D07** | **BBMP Grievances** | BBMP Open Data | kn, en | **Not downloaded** — API inaccessible; portal references only | Civic categories, status, ward, date | **Unverified** | **P1** | ❌ **Not acquired** (data.bengaluru.gov.in) |
+| **D07** | **BBMP Grievances** | Bengaluru Smart City Limited snapshot | Language not verified | **1,230,890 rows locally present**; schema inspected | Civic category/subcategory, status, ward, date, staff remarks, staff name; no citizen complaint-text field | ODbL text is present; content/privacy review pending | **P1** | ⚠️ Local snapshot present; not suitable for text-classifier training without a verified text field and review |
 | **D08** | **GHMC Grievances** | GHMC Open Data | te, en | **Not downloaded** — API inaccessible; portal references only | Civic categories, status, zone, date | **Unverified** | **P1** | ❌ **Not acquired** (data.ghmc.gov.in) |
 | **D09** | **CPGRAMS** | DARPG, Govt of India | en, hi, +12 regional | Not downloaded | Ministry, category, status | Govt Open Data | **P2** | ⏳ Researched (pgportal.gov.in) |
 | **D10** | **INDCORP v2** | AI4Bharat | 23 Indic langs incl. te, kn | Not downloaded | Raw monolingual corpus | Apache-2.0 | **P3** | ⏳ Researched (HuggingFace: `ai4bharat/indcorp-v2`) |
@@ -62,7 +62,7 @@ Research complete for 15+ publicly available datasets across 8 categories. Criti
 
 | Dataset | Verified Records | Classification Labels | Entity Types | Domain Match |
 |---------|------------------|----------------------|--------------|--------------|
-| BBMP Grievances | **Not downloaded** (API inaccessible) | Civic categories (not our 5) | Implicit in text | High (municipal) |
+| BBMP Grievances | **1,230,890 rows locally present** | Civic categories (not our 5); no complaint-text column in inspected schema | Staff remarks are not citizen complaint text | Potentially relevant metadata, but not a usable text-classification corpus |
 | GHMC Grievances | **Not downloaded** (API inaccessible) | Civic categories (not our 5) | Implicit in text | High (municipal) |
 | CPGRAMS | Not downloaded | Ministry categories (not our 5) | Implicit in text | Medium (central govt) |
 | Naamapadam (te) | 507,741 train / 2,700 val / 847 test | None (NER only) | PER, LOC, ORG | Medium (general) |
@@ -83,7 +83,7 @@ Research complete for 15+ publicly available datasets across 8 categories. Criti
 | **Bhasha-Abhijnaanam** | Previously: Apache-2.0 | HF dataset card: CC0 for manually collected data, with qualifications concerning underlying source material | **CC0 with qualifications** — Not Apache-2.0 |
 | **Dakshina** | Previously: Apache-2.0 | Google Research dataset README: CC BY-SA 4.0 | **CC BY-SA 4.0** — Requires attribution + ShareAlike |
 | **WikiAnn (PAN-X)** | HF `wikiann` card: unknown; PAN-X source: Apache-2.0 | HF metadata shows "license: unknown"; original PAN-X repo (afshinrahimi/mmner) is Apache-2.0; SEACrowd repackaging is Apache-2.0 | **PENDING VERIFICATION** — Exact downloaded `wikiann` release licence unknown |
-| **BBMP Grievances** | Govt Open Data | Not accessed; no data downloaded | **UNVERIFIED** |
+| **BBMP Grievances** | ODbL file included with local snapshot | Local file/schema inspected; rights over individual contents and privacy still require review | **REVIEW REQUIRED** |
 | **GHMC Grievances** | Govt Open Data | Not accessed; no data downloaded | **UNVERIFIED** |
 
 **All blanket claims of commercial compatibility have been removed.** Each dataset's licence must be verified individually against the exact downloaded release before use.
@@ -95,9 +95,9 @@ Research complete for 15+ publicly available datasets across 8 categories. Criti
 | Step | Action | Datasets | Target Location | Est. Size | Blockers |
 |------|--------|----------|-----------------|-----------|----------|
 | 1 | ✅ Download P1 HuggingFace datasets | Naamapadam, Dakshina, Bhasha-Abhijnaanam, WikiAnn | `ml-service/data/raw/hf/` | ~2 GB | **Complete (local files only)** |
-| 2 | Download P1 Government datasets | BBMP Grievances, GHMC Grievances | `ml-service/data/raw/gov/` | Unknown | API inaccessible; manual CSV download required |
+| 2 | Acquire/review P1 Government datasets | BBMP snapshot locally present; GHMC not acquired | `ml-service/data/raw/gov/` | BBMP CSV.GZ has 1,230,890 rows | Verify source release, content rights, privacy, and whether a separate grievance-text field exists |
 | 3 | Evaluate/download P2 HuggingFace dataset | IL-NER (Telugu only) | `ml-service/data/raw/hf/` | TBD — verify before download | Separate CC-BY-4.0 NER dataset; Telugu only; IndicNER/Naamapadam duplication does not apply to IL-NER; WikiAnn already downloaded in Step 1 |
-| 4 | Inspect BBMP/GHMC schemas | BBMP Grievances, GHMC Grievances | — | — | Manual download needed first |
+| 4 | Inspect BBMP/GHMC schemas | BBMP schema inspected; GHMC not acquired | — | — | BBMP schema has no citizen complaint-text column |
 | 5 | Design Romanized annotation guidelines | — | `ml-service/annotations/` | — | Requires DECISION_LOG #009 resolution + Dev 1 approval |
 | 6 | Create synthetic Romanized data (proposed) | — | `ml-service/data/processed/` | — | Needs transliteration model + Dev 1 approval |
 
@@ -151,7 +151,7 @@ Since **no labeled Romanized Telugu/Kannada datasets exist for our infrastructur
 - [x] **Naamapadam val split verified** (kn val = 2,381 records, not 673)
 - [x] **IndicNER verified as duplicate** of Naamapadam for te/kn (not additional data)
 - [ ] **DECISION_LOG.md #009** (Romanized handling strategy) resolved with team
-- [ ] Government datasets (BBMP, GHMC) downloaded & schema inspected
+- [x] BBMP local snapshot row count and schema inspected; GHMC remains unavailable
 - [ ] Annotation guidelines drafted for Romanized infrastructure data (pending Dev 1 approval)
 - [ ] Licence verification for government datasets (pending access)
 - [ ] Naamapadam licence discrepancy resolved (CC0 vs CC-BY-NC-4.0)
@@ -172,7 +172,7 @@ Since **no labeled Romanized Telugu/Kannada datasets exist for our infrastructur
 | S4 | IL-NER | https://huggingface.co/datasets/cfilt/il-ner | 2026-11-25 |
 | S5 | IndicNER | https://huggingface.co/datasets/ai4bharat/indicner | 2026-11-25 |
 | S6 | WikiAnn | https://huggingface.co/datasets/wikiann | 2026-11-25 |
-| S7 | BBMP Grievances | https://data.bengaluru.gov.in/ | 2026-11-25 (portal only) |
+| S7 | BBMP Grievances | https://data.bengaluru.gov.in/; local snapshot: `ml-service/data/raw/gov/bbmp-citizen-grievances/` | Local row count/schema inspected 2026-12-10; source/content rights still require review |
 | S8 | GHMC Grievances | https://data.ghmc.gov.in/ | 2026-11-25 (portal only) |
 | S9 | CPGRAMS | https://pgportal.gov.in/ | 2026-11-25 |
 | S10 | INDCORP v2 | https://huggingface.co/datasets/ai4bharat/indcorp-v2 | 2026-11-25 |

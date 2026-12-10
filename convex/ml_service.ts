@@ -13,6 +13,7 @@ const CLASSIFICATION_CATEGORIES = [
   "technical",
   "financial",
   "legal",
+  "unclassified",
 ] as const;
 
 const ENTITY_FIELDS = [
@@ -113,7 +114,7 @@ async function handleClassificationSubmission(ctx: any, request: Request): Promi
     return jsonError(
       400,
       "Invalid payload",
-      "category must be one of: environmental, social, technical, financial, legal",
+      "category must be one of: environmental, social, technical, financial, legal, unclassified",
     );
   }
 
@@ -287,6 +288,9 @@ async function handleWriteClassificationResults(ctx: any, args: {
   }
 
   const feedbackRecord = await ctx.db.get(args.feedbackId as never);
+  if (!feedbackRecord) {
+    throw new Error("Feedback not found for classification write-back");
+  }
   const projectId = (feedbackRecord as any).projectId;
 
   await ctx.db.patch(args.feedbackId as never, {
@@ -296,14 +300,18 @@ async function handleWriteClassificationResults(ctx: any, args: {
     classificationStatus: "completed",
     entitiesStatus: "completed",
     processingStatus: "completed",
+    processingError: undefined,
   });
 
-  // Schedule risk candidate generation after successful classification
-  // Uses ctx.scheduler.runAfter for reliable, retried execution
+  // Graph population must complete before risk candidates are generated.
   if (projectId) {
-    await ctx.scheduler.runAfter(0, internal.citizen_feedback.generateRiskCandidatesFromFeedback, {
-      projectId,
-    });
+    await ctx.scheduler.runAfter(
+      0,
+      internal.citizen_feedback.populateKnowledgeGraphFromFeedback,
+      { projectId },
+    );
+  } else {
+    throw new Error("Cannot schedule feedback processing without a project");
   }
 
   return { duplicate: false, feedbackId: args.feedbackId };
@@ -318,6 +326,7 @@ export const writeClassificationResults = internalMutation({
       v.literal("technical"),
       v.literal("financial"),
       v.literal("legal"),
+      v.literal("unclassified"),
     ),
     confidence: v.number(),
     method: v.union(v.literal("keyword"), v.literal("ml_model")),
