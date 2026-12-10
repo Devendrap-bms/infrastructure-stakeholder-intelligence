@@ -9,17 +9,46 @@ export default defineSchema({
     name: v.string(),
     email: v.string(),
     role: v.union(
-      v.literal("analyst"),
-      v.literal("planner"),
       v.literal("admin"),
+      v.literal("department_admin"),
+      v.literal("project_manager"),
+      v.literal("analyst"),
+      v.literal("citizen"),
     ),
     verificationStatus: v.union(v.literal("unverified"), v.literal("verified")),
     isBlocked: v.boolean(),
     registrationCompleted: v.boolean(),
     createdAt: v.number(),
+    // Department association for department_admin role
+    departmentId: v.optional(v.id("departments")),
   })
     .index("email", ["email"])
-    .index("authId", ["authId"]),
+    .index("authId", ["authId"])
+    .index("by_department", ["departmentId"]),
+
+  // Departments table for department-level isolation
+  departments: defineTable({
+    name: v.string(),
+    description: v.string(),
+    code: v.string(), // Short code for identification (e.g., "PWD", "IRRIGATION")
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    createdBy: v.string(), // authId of admin who created
+    isActive: v.boolean(),
+  })
+    .index("by_code", ["code"])
+    .index("by_active", ["isActive"]),
+
+  // Department membership table
+  department_members: defineTable({
+    departmentId: v.id("departments"),
+    userId: v.string(), // authId
+    role: v.union(v.literal("admin"), v.literal("member")),
+    joinedAt: v.number(),
+  })
+    .index("by_department", ["departmentId"])
+    .index("by_user", ["userId"])
+    .index("by_department_user", ["departmentId", "userId"]),
 
   // Project scope table
   projects: defineTable({
@@ -38,13 +67,22 @@ export default defineSchema({
       v.literal("completed"),
       v.literal("cancelled"),
     ),
+    publicationStatus: v.union(
+      v.literal("draft"),
+      v.literal("published"),
+      v.literal("unpublished"),
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
     ownerId: v.string(),
+    // Department association for department-level scoping
+    departmentId: v.optional(v.id("departments")),
   })
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
-    .index("by_owner", ["ownerId"]),
+    .index("by_owner", ["ownerId"])
+    .index("by_publicationStatus", ["publicationStatus"])
+    .index("by_department", ["departmentId"]),
 
   // Project membership table
   project_members: defineTable({
@@ -68,6 +106,24 @@ export default defineSchema({
       v.literal("SIA"),
       v.literal("feasibility_report"),
       v.literal("public_hearing_record"),
+      v.literal("project_proposal"),
+      v.literal("technical_design"),
+      v.literal("engineering_drawings"),
+      v.literal("structural_design"),
+      v.literal("boq"),
+      v.literal("construction_specifications"),
+      v.literal("tender_notice"),
+      v.literal("work_order"),
+      v.literal("contract_agreement"),
+      v.literal("monthly_progress_report"),
+      v.literal("inspection_report"),
+      v.literal("audit_report"),
+      v.literal("completion_report"),
+      v.literal("land_acquisition"),
+      v.literal("noc"),
+      v.literal("geographical_map"),
+      v.literal("site_photograph"),
+      v.literal("supporting_report"),
     ),
     mimeType: v.string(),
     fileSize: v.number(),
@@ -85,9 +141,13 @@ export default defineSchema({
       v.literal("completed"),
       v.literal("failed"),
     ),
+    processingError: v.optional(v.string()),
     // Processing attempt identifier for stale worker protection
     // Incremented on each claim; completion/failure must match the active attempt
     processingAttempt: v.number(),
+    // Processing lease expiry - explicit lease mechanism for long-running processing
+    // Set on claim, renewed by heartbeat; abandoned recovery checks lease expiry
+    processingLeaseExpiresAt: v.optional(v.number()),
     // Entity extraction status - tracked separately from document processing
     entityExtractionStatus: v.union(
       v.literal("pending"),
@@ -125,6 +185,7 @@ export default defineSchema({
   // Citizen feedback table
   citizen_feedback: defineTable({
     projectId: v.id("projects"),
+    submissionKey: v.optional(v.string()),
     content: v.string(),
     language: v.union(
       v.literal("en"),
@@ -133,6 +194,16 @@ export default defineSchema({
       v.literal("kn"),
       v.literal("kn-Latn"),
     ),
+  detectedLanguage: v.optional(
+    v.union(
+      v.literal("en"),
+      v.literal("te"),
+      v.literal("te-Latn"),
+      v.literal("kn"),
+      v.literal("kn-Latn"),
+    ),
+  ),
+  detectedScript: v.optional(v.string()),
     source: v.union(v.literal("web"), v.literal("mobile"), v.literal("api")),
     submittedBy: v.optional(v.string()),
     submittedAt: v.number(),
@@ -148,6 +219,7 @@ export default defineSchema({
       v.literal("completed"),
       v.literal("failed"),
     ),
+    processingError: v.optional(v.string()),
     entitiesStatus: v.union(
       v.literal("pending"),
       v.literal("processing"),
@@ -185,6 +257,7 @@ export default defineSchema({
         v.literal("technical"),
         v.literal("financial"),
         v.literal("legal"),
+        v.literal("unclassified"),
       ),
     ),
     confidence: v.optional(v.number()),
@@ -200,9 +273,140 @@ export default defineSchema({
     .index("by_project", ["projectId"])
     .index("by_submitter", ["submittedBy"])
     .index("by_language", ["language"])
+    .index("by_submission_key", ["submissionKey"])
     .index("by_review_status", ["humanReviewStatus"])
     .index("by_processing_status", ["processingStatus"])
     .index("by_verification", ["verificationStatus"]),
+
+  // Human-reviewed citizen-feedback decisions preserve original predictions
+  human_review_records: defineTable({
+    feedbackId: v.id("citizen_feedback"),
+    projectId: v.id("projects"),
+    reviewerId: v.string(),
+    originalCategory: v.optional(
+      v.union(
+        v.literal("environmental"),
+        v.literal("social"),
+        v.literal("technical"),
+        v.literal("financial"),
+        v.literal("legal"),
+        v.literal("unclassified"),
+      ),
+    ),
+    originalConfidence: v.optional(v.number()),
+    originalEntities: v.optional(
+      v.object({
+        locations: v.optional(v.array(v.string())),
+        stakeholders: v.optional(v.array(v.string())),
+        infrastructureTypes: v.optional(v.array(v.string())),
+        dates: v.optional(v.array(v.string())),
+      }),
+    ),
+    modelMethod: v.optional(v.union(v.literal("keyword"), v.literal("ml_model"))),
+    modelVersion: v.optional(v.string()),
+    finalCategory: v.optional(
+      v.union(
+        v.literal("environmental"),
+        v.literal("social"),
+        v.literal("technical"),
+        v.literal("financial"),
+        v.literal("legal"),
+        v.literal("unclassified"),
+      ),
+    ),
+    finalEntities: v.optional(
+      v.object({
+        locations: v.optional(v.array(v.string())),
+        stakeholders: v.optional(v.array(v.string())),
+        infrastructureTypes: v.optional(v.array(v.string())),
+        dates: v.optional(v.array(v.string())),
+      }),
+    ),
+    decision: v.union(
+      v.literal("accepted"),
+      v.literal("corrected"),
+      v.literal("rejected"),
+    ),
+    reason: v.string(),
+    reviewedAt: v.number(),
+    datasetEligible: v.boolean(),
+  })
+    .index("by_feedback", ["feedbackId"])
+    .index("by_project", ["projectId"])
+    .index("by_reviewer", ["reviewerId"])
+    .index("by_dataset_eligible", ["datasetEligible"]),
+
+  // Approved human-corrected feedback examples
+  verified_dataset_examples: defineTable({
+    humanReviewId: v.id("human_review_records"),
+    feedbackId: v.id("citizen_feedback"),
+    projectId: v.id("projects"),
+    originalText: v.string(),
+    declaredLanguage: v.union(
+      v.literal("en"),
+      v.literal("te"),
+      v.literal("te-Latn"),
+      v.literal("kn"),
+      v.literal("kn-Latn"),
+    ),
+    detectedLanguage: v.optional(
+      v.union(
+        v.literal("en"),
+        v.literal("te"),
+        v.literal("te-Latn"),
+        v.literal("kn"),
+        v.literal("kn-Latn"),
+      ),
+    ),
+    detectedScript: v.optional(v.string()),
+    finalCategory: v.union(
+      v.literal("environmental"),
+      v.literal("social"),
+      v.literal("technical"),
+      v.literal("financial"),
+      v.literal("legal"),
+      v.literal("unclassified"),
+    ),
+    finalEntities: v.optional(
+      v.object({
+        locations: v.optional(v.array(v.string())),
+        stakeholders: v.optional(v.array(v.string())),
+        infrastructureTypes: v.optional(v.array(v.string())),
+        dates: v.optional(v.array(v.string())),
+      }),
+    ),
+    reviewerId: v.string(),
+    licenceStatus: v.union(
+      v.literal("approved"),
+      v.literal("restricted"),
+      v.literal("pending"),
+    ),
+    consentStatus: v.union(
+      v.literal("approved"),
+      v.literal("restricted"),
+      v.literal("pending"),
+    ),
+    createdAt: v.number(),
+  })
+    .index("by_feedback", ["feedbackId"])
+    .index("by_project", ["projectId"])
+    .index("by_human_review", ["humanReviewId"]),
+
+  // Append-only dataset export history
+  dataset_export_history: defineTable({
+    projectId: v.optional(v.id("projects")),
+    exportKey: v.optional(v.string()),
+    exportedBy: v.string(),
+    exportedAt: v.number(),
+    exampleCount: v.number(),
+    feedbackIds: v.array(v.id("citizen_feedback")),
+    format: v.literal("jsonl"),
+    exportStatus: v.union(v.literal("prepared"), v.literal("blocked")),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_exporter", ["exportedBy"])
+    .index("by_export_key", ["exportKey"])
+    .index("by_exported_at", ["exportedAt"]),
 
   // Feedback archive for deleted feedback (preserves content)
   feedback_archive: defineTable({
@@ -232,7 +436,15 @@ export default defineSchema({
     infrastructureTypes: v.array(v.string()),
     date: v.union(v.string(), v.null()),
     fetchedAt: v.number(),
-  }).index("by_fetched_at", ["fetchedAt"]),
+    // New fields for deduplication and date-range queries (HE-01/HE-02/HE-03)
+    // Optional to allow existing records without these fields to pass validation
+    reportMonth: v.optional(v.union(v.string(), v.null())),
+    projectSerialNumber: v.optional(v.union(v.number(), v.null())),
+    projectNameNormalized: v.optional(v.union(v.string(), v.null())),
+    dateTimestamp: v.optional(v.union(v.number(), v.null())),
+  })
+    .index("by_fetched_at", ["fetchedAt"])
+    .index("by_dedup_key", ["reportMonth", "projectSerialNumber", "projectNameNormalized"]),
 
   // Mitigations table
   mitigations: defineTable({
@@ -475,6 +687,9 @@ export default defineSchema({
     effectivenessEvidenceRef: v.optional(
       v.union(v.id("documents"), v.id("citizen_feedback")),
     ),
+    implementationAssignedTo: v.optional(v.string()),
+    implementationAssignedAt: v.optional(v.number()),
+    rejectionReason: v.optional(v.string()),
     createdBy: v.string(),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -496,6 +711,53 @@ export default defineSchema({
     .index("by_risk", ["riskId"])
     .index("by_status", ["status"])
     .index("by_createdBy", ["createdBy"]),
+
+  // Domain-approved mitigation measurements. Numeric values are not
+  // converted to effectiveness or residual-risk conclusions automatically.
+  mitigation_measurements: defineTable({
+    riskId: v.id("risks"),
+    mitigationId: v.id("risk_mitigations"),
+    metricName: v.string(),
+    metricDefinition: v.string(),
+    unit: v.string(),
+    baselineValue: v.optional(v.number()),
+    postValue: v.optional(v.number()),
+    baselineMeasuredAt: v.optional(v.number()),
+    postMeasuredAt: v.optional(v.number()),
+    measurementSource: v.string(),
+    supportingEvidenceRef: v.union(
+      v.id("documents"),
+      v.id("citizen_feedback"),
+    ),
+    measurementMethod: v.string(),
+    limitations: v.optional(v.string()),
+    recordedBy: v.string(),
+    recordedAt: v.number(),
+    verificationStatus: v.union(
+      v.literal("pending"),
+      v.literal("verified"),
+      v.literal("rejected"),
+    ),
+    verifiedBy: v.optional(v.string()),
+    verifiedAt: v.optional(v.number()),
+    reviewHistory: v.array(
+      v.object({
+        action: v.union(
+          v.literal("recorded"),
+          v.literal("corrected"),
+          v.literal("verified"),
+          v.literal("rejected"),
+        ),
+        performedBy: v.string(),
+        performedAt: v.number(),
+        notes: v.optional(v.string()),
+      }),
+    ),
+  })
+    .index("by_risk", ["riskId"])
+    .index("by_mitigation", ["mitigationId"])
+    .index("by_metric", ["metricName"])
+    .index("by_verification", ["verificationStatus"]),
 
   // Residual risk assessments (Phase 7 - append-only history)
   residual_risk_assessments: defineTable({
@@ -579,6 +841,7 @@ export default defineSchema({
       v.literal("technical"),
       v.literal("financial"),
       v.literal("legal"),
+      v.literal("unclassified"),
     ),
     confidence: v.number(),
     method: v.union(v.literal("keyword"), v.literal("ml_model")),
@@ -610,10 +873,12 @@ export default defineSchema({
     description: v.optional(v.string()),
     createdAt: v.number(),
     createdBy: v.string(),
+    sourceDocumentId: v.optional(v.id("documents")),
   })
     .index("by_project", ["projectId"])
     .index("by_type", ["entityType"])
-    .index("by_created_by", ["createdBy"]),
+    .index("by_created_by", ["createdBy"])
+    .index("by_source_document", ["sourceDocumentId"]),
 
   // Knowledge graph relationships with evidence provenance (Phase 4)
   graph_relationships: defineTable({

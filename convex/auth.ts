@@ -22,7 +22,7 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           authId: authUser._id,
           name: authUser.name ?? "",
           email: authUser.email,
-          role: "analyst",
+          role: "citizen",
           verificationStatus: "unverified",
           isBlocked: false,
           registrationCompleted: false,
@@ -72,7 +72,13 @@ export const getUserWithRole = query({
     return {
       email: user.email,
       subject: betterAuthUser._id as string,
-      role: user.role || "analyst",
+      role: user.role,
+      departmentId: user.departmentId ?? null,
+      profileCreated: true,
+      registrationCompleted: user.registrationCompleted,
+      isBlocked: user.isBlocked,
+      permittedApplicationAccess:
+        user.registrationCompleted && !user.isBlocked,
     };
   },
 });

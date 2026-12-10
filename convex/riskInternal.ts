@@ -1,13 +1,14 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, internalMutation } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { authComponent } from "./auth";
+import { requireEvidenceReference } from "./evidenceReferences";
 
 type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "analyst" | "planner" | "admin";
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;
@@ -209,40 +210,61 @@ export async function validateGraphEntities(
 async function validateAndGetEvidenceRecord(
   ctx: any,
   projectId: Id<"projects">,
-  evidenceRef: Id<"documents"> | Id<"citizen_feedback"> | Id<"historical_evidence">,
-  evidenceType: "verified_fact" | "reported_concern" | "inferred_relationship" | "unverified_hypothesis",
-): Promise<{ evidenceRecord: any; evidenceSourceType: "documents" | "citizen_feedback" | "historical_evidence" }> {
-  let evidenceRecord: any = null;
-  let evidenceSourceType: "documents" | "citizen_feedback" | "historical_evidence";
+  evidenceRef:
+    | Id<"documents">
+    | Id<"citizen_feedback">
+    | Id<"historical_evidence">,
+  evidenceType:
+    | "verified_fact"
+    | "reported_concern"
+    | "inferred_relationship"
+    | "unverified_hypothesis",
+): Promise<{
+  evidenceRecord: any;
+  evidenceSourceType: "documents" | "citizen_feedback" | "historical_evidence";
+}> {
+  const reference = requireEvidenceReference(ctx.db, evidenceRef.toString());
+  let evidenceRecord: any;
+  const evidenceSourceType = reference.table;
 
-  if (evidenceRef.toString().startsWith("documents")) {
-    const docId = evidenceRef as Id<"documents">;
-    evidenceRecord = await ctx.db.get("documents", docId);
+  if (reference.table === "documents") {
+    evidenceRecord = await ctx.db.get("documents", reference.id);
     if (!evidenceRecord) throw new Error("Document evidence not found");
-    if (evidenceRecord.projectId !== projectId) throw new Error("Document evidence must belong to the same project");
-    if (evidenceType !== "verified_fact" && evidenceType !== "reported_concern") {
-      throw new Error("Document evidence must have evidenceType 'verified_fact' or 'reported_concern'");
+    if (evidenceRecord.projectId !== projectId) {
+      throw new Error("Document evidence must belong to the same project");
     }
-    evidenceSourceType = "documents";
-  } else if (evidenceRef.toString().startsWith("citizen_feedback")) {
-    const feedbackId = evidenceRef as Id<"citizen_feedback">;
-    evidenceRecord = await ctx.db.get("citizen_feedback", feedbackId);
+    if (
+      evidenceType !== "verified_fact" &&
+      evidenceType !== "reported_concern"
+    ) {
+      throw new Error(
+        "Document evidence must have evidenceType 'verified_fact' or 'reported_concern'",
+      );
+    }
+  } else if (reference.table === "citizen_feedback") {
+    evidenceRecord = await ctx.db.get("citizen_feedback", reference.id);
     if (!evidenceRecord) throw new Error("Citizen feedback evidence not found");
-    if (evidenceRecord.projectId !== projectId) throw new Error("Citizen feedback evidence must belong to the same project");
-    if (evidenceType !== "reported_concern") {
-      throw new Error("Citizen feedback evidence must have evidenceType 'reported_concern'");
+    if (evidenceRecord.projectId !== projectId) {
+      throw new Error(
+        "Citizen feedback evidence must belong to the same project",
+      );
     }
-    evidenceSourceType = "citizen_feedback";
+    if (evidenceType !== "reported_concern") {
+      throw new Error(
+        "Citizen feedback evidence must have evidenceType 'reported_concern'",
+      );
+    }
   } else {
-    const historicalId = evidenceRef as Id<"historical_evidence">;
-    evidenceRecord = await ctx.db.get("historical_evidence", historicalId);
+    evidenceRecord = await ctx.db.get("historical_evidence", reference.id);
     if (!evidenceRecord) throw new Error("Historical evidence not found");
-    if (evidenceType === "verified_fact" || evidenceType === "reported_concern") {
+    if (
+      evidenceType === "verified_fact" ||
+      evidenceType === "reported_concern"
+    ) {
       throw new Error(
         "Historical evidence cannot establish a verified current-project risk. Use PATTERN_INFERRED or HISTORICAL_ANALOG for historical evidence.",
       );
     }
-    evidenceSourceType = "historical_evidence";
   }
 
   return { evidenceRecord, evidenceSourceType };
@@ -462,12 +484,27 @@ function matchesFactor(doc: any, project: any, factor: CandidateFactor): boolean
   return factor.keywords.some((keyword) => searchText.includes(keyword.toLowerCase()));
 }
 
+/**
+ * Build unified deduplication key for risk candidates.
+ * Format: ${projectId}:${category}:${factorId}
+ * Used by both document-based and feedback-based risk generation.
+ */
+export function buildUnifiedDedupKey(
+  projectId: string,
+  category: string,
+  factorId: string,
+  extra?: string,
+): string {
+  const baseKey = `${projectId}:${category}:${factorId}`;
+  return extra ? `${baseKey}:${extra}` : baseKey;
+}
+
 function buildDeduplicationKey(
   projectId: Id<"projects">,
   category: string,
   factorId: string,
 ): string {
-  return `${projectId}:${category}:${factorId}`;
+  return buildUnifiedDedupKey(projectId as unknown as string, category, factorId);
 }
 
 export async function generateRiskCandidatesInternal(

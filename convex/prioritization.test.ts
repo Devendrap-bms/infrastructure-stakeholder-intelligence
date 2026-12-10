@@ -503,9 +503,7 @@ describe("Cross-Project Prioritization - Core Logic", () => {
     // 4. Only authorized officials can review priorities or override
     // (Verified in prioritization.ts: reviewProjectPriority mutation checks accessLevel !== "viewer")
 
-    // 5. Priority recommendations and official decisions - currently recommendations returned,
-    // reviews returned but NOT persisted (no table). This is a gap.
-    // Note: reviewProjectPriority returns review info but does not store it.
+    // 5. Production review persistence is exercised in prioritization.lifecycle.test.ts.
 
     // 6. Weights sum to 100%
     it("PRIORITIZATION_WEIGHTS sum to 1.0 (100%)", () => {

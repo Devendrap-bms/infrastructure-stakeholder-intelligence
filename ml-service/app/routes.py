@@ -8,11 +8,13 @@ Implements endpoints per SHARED_CONTRACTS.md §6:
 - POST /analyze
 """
 
-import platform
+import logging
+import hmac
 import os
+import platform
 
 import torch
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 
 from app.model_service import (
@@ -27,8 +29,6 @@ from app.model_service import (
 from app.schemas import (
     AnalyzeRequest,
     AnalyzeResponse,
-    AnalyzeResult,
-    ClassificationResult,
     ClassifyRequest,
     ClassifyResponse,
     DetectLanguageRequest,
@@ -36,11 +36,37 @@ from app.schemas import (
     ErrorResponse,
     ExtractRequest,
     ExtractResponse,
-    EntityExtraction,
     LanguageCode,
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+def require_service_auth(authorization: str | None = Header(default=None)) -> None:
+    """Require the shared service key for inference endpoints."""
+    expected_key = os.environ.get("ML_SERVICE_API_KEY")
+    if not expected_key:
+        raise HTTPException(
+            status_code=503,
+            detail="ML service authentication is not configured",
+        )
+
+    scheme, separator, supplied_key = (authorization or "").partition(" ")
+    if (
+        not separator
+        or scheme.lower() != "bearer"
+        or not supplied_key
+        or not hmac.compare_digest(
+            supplied_key.encode("utf-8"),
+            expected_key.encode("utf-8"),
+        )
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing service credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 # Initialize models at module load
@@ -71,7 +97,7 @@ def health() -> dict:
     # Return list of loaded models
     loaded_models = []
     if ModelStatus.CLASSIFICATION_MODEL:
-        loaded_models.append("mbert-classification")
+        loaded_models.append(ModelStatus.CLASSIFICATION_MODEL_NAME or "classification")
     if ModelStatus.LID_MODEL:
         loaded_models.append("lid")
     if ModelStatus.EXTRACTION_MODEL:
@@ -106,7 +132,10 @@ def health() -> dict:
         503: {"model": ErrorResponse, "description": "Model not ready"},
     },
 )
-def detect_language_endpoint(request: DetectLanguageRequest) -> DetectLanguageResponse:
+def detect_language_endpoint(
+    request: DetectLanguageRequest,
+    _: None = Depends(require_service_auth),
+) -> DetectLanguageResponse:
     """Detect language of input text."""
     # LID is always available via heuristic detection
     try:
@@ -133,34 +162,27 @@ def detect_language_endpoint(request: DetectLanguageRequest) -> DetectLanguageRe
         503: {"model": ErrorResponse, "description": "Model not ready"},
     },
 )
-def classify_endpoint(request: ClassifyRequest) -> ClassifyResponse:
+def classify_endpoint(
+    request: ClassifyRequest,
+    _: None = Depends(require_service_auth),
+) -> ClassifyResponse:
     """Classify texts into infrastructure stakeholder categories.
 
     Uses keyword-based fallback when trained model not loaded.
     """
     results = []
-    for i, (text, language) in enumerate(zip(request.texts, request.languages or [None] * len(request.texts))):
+    for text, language in zip(request.texts, request.languages or [None] * len(request.texts)):
         try:
             result = classify(text, language)
             results.append(result)
-        except ModelNotReadyError:
-            # Fall back to unclassified when no classifier available
-            results.append(ClassificationResult(
-                category="unclassified",
-                confidence=0.3,
-                subcategory=None,
-                method="keyword",
-                isModelReady=False,
-            ))
+        except ModelNotReadyError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
         except Exception as e:
-            # Log error but continue with unclassified fallback
-            results.append(ClassificationResult(
-                category="unclassified",
-                confidence=0.3,
-                subcategory=None,
-                method="keyword",
-                isModelReady=False,
-            ))
+            logger.exception("Classification request failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Classification request failed",
+            ) from e
 
     return ClassifyResponse(results=results)
 
@@ -177,7 +199,10 @@ def classify_endpoint(request: ClassifyRequest) -> ClassifyResponse:
         503: {"model": ErrorResponse, "description": "Model not ready"},
     },
 )
-def extract_endpoint(request: ExtractRequest) -> ExtractResponse:
+def extract_endpoint(
+    request: ExtractRequest,
+    _: None = Depends(require_service_auth),
+) -> ExtractResponse:
     """Extract entities from texts using pattern-based extraction.
 
     Entity extraction is available via pattern matching.
@@ -190,7 +215,11 @@ def extract_endpoint(request: ExtractRequest) -> ExtractResponse:
             result = extract_entities(text, language)
             results.append(result)
         except Exception as e:
-            results.append(EntityExtraction())  # Return empty extraction on error
+            logger.exception("Entity extraction request failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Entity extraction request failed",
+            ) from e
 
     return ExtractResponse(results=results)
 
@@ -207,7 +236,10 @@ def extract_endpoint(request: ExtractRequest) -> ExtractResponse:
         503: {"model": ErrorResponse, "description": "Model not ready"},
     },
 )
-def analyze_endpoint(request: AnalyzeRequest) -> AnalyzeResponse:
+def analyze_endpoint(
+    request: AnalyzeRequest,
+    _: None = Depends(require_service_auth),
+) -> AnalyzeResponse:
     """Combined analysis: language detection + classification + entity extraction.
 
     Uses keyword-based fallback when trained model not loaded.
@@ -217,39 +249,13 @@ def analyze_endpoint(request: AnalyzeRequest) -> AnalyzeResponse:
         try:
             result = analyze(text, language)
             results.append(result)
-        except ModelNotReadyError:
-            # Fall back to basic analysis when model not ready
-            detected = detect_language(text, language)
-            classification = ClassificationResult(
-                category="unclassified",
-                confidence=0.3,
-                subcategory=None,
-                method="keyword",
-                isModelReady=False,
-            )
-            entities = extract_entities(text, language)
-            results.append(AnalyzeResult(
-                language=detected.language,
-                languageConfidence=detected.confidence,
-                classification=classification,
-                entities=entities,
-            ))
+        except ModelNotReadyError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
         except Exception as e:
-            # Log error but continue with fallback
-            detected = detect_language(text, language)
-            classification = ClassificationResult(
-                category="unclassified",
-                confidence=0.3,
-                subcategory=None,
-                method="keyword",
-                isModelReady=False,
-            )
-            entities = extract_entities(text, language)
-            results.append(AnalyzeResult(
-                language=detected.language,
-                languageConfidence=detected.confidence,
-                classification=classification,
-                entities=entities,
-            ))
+            logger.exception("Analysis request failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Analysis request failed",
+            ) from e
 
     return AnalyzeResponse(results=results)

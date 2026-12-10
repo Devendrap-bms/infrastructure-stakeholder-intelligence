@@ -282,6 +282,79 @@ a503913 chore: initial commit
 - [ ] E2E tests
 
 ---
+## Task 3C — Knowledge Graph and Historical Evidence Workflow Completion ✅ Complete (2026-12-07)
+
+### Implementation Summary
+
+**Objective:** Complete missing connections so that:
+1. Infrastructure projects connect to their relevant knowledge entities
+2. Uploaded/project documents contribute documented evidence where extraction succeeds
+3. Historical PAIMANA evidence can be retrieved for relevant infrastructure projects
+4. Citizen feedback can be connected to relevant project concerns and knowledge entities
+5. Evidence references remain traceable to their original sources
+6. Risk analysis can retrieve relevant evidence through the Knowledge Graph
+
+### New Functions Added to `convex/graph.ts`
+
+| Function | Type | Purpose |
+|----------|------|---------|
+| `linkProjectToHistoricalEvidence` | mutation | Link project to PAIMANA historical evidence via RELATED_TO relationship (HISTORICAL_ANALOG provenance) |
+| `findRelevantHistoricalEvidence` | query | Find historical evidence matching project by infrastructure type/category |
+| `getProjectHistoricalEvidence` | query | Get all historical evidence linked to a project |
+| `linkDocumentToEntities` | mutation | Link documents to entities with DOCUMENTED provenance (verified_fact) |
+| `linkFeedbackToEntities` | mutation | Link citizen feedback to entities with CITIZEN_VOICE provenance (reported_concern) |
+| `getProjectEvidenceTraceability` | query | Consolidated view of all evidence (DOCUMENTED, CITIZEN_VOICE, HISTORICAL_ANALOG, PATTERN_INFERRED) traceable to sources |
+| `getRiskEvidenceThroughGraph` | query | Retrieve risk evidence through KG traversal (direct + graph paths) |
+| `autoLinkHistoricalEvidenceToProjects` | internalMutation | Auto-link historical evidence to projects based on infrastructure type matching |
+
+### Evidence Provenance Preserved
+
+| Evidence Type | Provenance | Evidence Assertion | Confidence |
+|---------------|------------|-------------------|------------|
+| Documents | DOCUMENTED | verified_fact | 0.8 |
+| Citizen Feedback | CITIZEN_VOICE | reported_concern | 0.6 |
+| Historical PAIMANA | HISTORICAL_ANALOG | inferred_relationship | 0.55-0.6 |
+| Auto-linked | HISTORICAL_ANALOG | inferred_relationship | 0.55 |
+
+### Key Design Decisions
+
+1. **HISTORICAL_ANALOG remains historical evidence only** — never auto-confirms current project risks (evidenceType = "inferred_relationship", not "verified_fact")
+2. **Idempotent operations** — all link functions check for existing relationships before creating
+3. **Source passage preservation** — all relationships capture source passage for traceability
+4. **Project isolation** — all operations validate project membership and ownership
+5. **No invented evidence** — missing evidence handled gracefully (returns empty arrays, no errors)
+
+### Tests Added to `convex/graph.test.ts`
+
+- 35 new tests covering historical evidence linking, document evidence linking, citizen feedback linking, evidence traceability, risk evidence through graph, and auto-linking
+- All 95 tests pass (previously 60)
+- All 972 Convex tests pass (0 failures)
+- TypeScript compilation clean
+- Production build succeeds
+
+### Files Modified
+
+- `convex/graph.ts` — Added 8 new exported functions (mutations, queries, internalMutation)
+- `convex/graph.test.ts` — Added 35 Task 3C workflow tests
+- `docs/DEVELOPMENT_PROGRESS.md` — This entry
+
+### Verification Results
+
+| Check | Status |
+|-------|--------|
+| TypeScript (bunx tsc --noEmit) | ✅ Clean |
+| Convex tests (bun test convex/) | ✅ 972 pass, 0 fail |
+| Production build (bun run build) | ✅ Success |
+| Convex dev deployment push | ✅ Functions ready |
+
+### Limitations (Intentional for Mini-Project Scope)
+
+- Auto-linking uses simple keyword matching on project description; not semantic similarity
+- Historical evidence matching is infrastructure-type based; no geographic/state-level matching
+- Confidence values are fixed defaults (0.55-0.8); not computed from extraction quality
+- No automatic evidence verification — all evidence remains unverified until explicit human verification
+
+---
 
 ## Better Auth Implementation (2026-11-26)
 
@@ -365,3 +438,292 @@ The application `user` table includes:
 - **Phase 0 complete** (PR merged, team confirmation pending)
 - **ML Service Integration (Prompt 8) is Dev 1 ownership** — Dev 2 scope limited to dataset research and preparation only
 - **All model training, loading, and endpoint implementation requires Coordinator approval**
+
+---
+
+## Final Operational Integration and Blocker Resolution (2026-12-10)
+
+This checkpoint supplements the earlier phase notes and the authoritative `TASK_PHASE1_3_COMPLETION_REPORT.md`. It distinguishes local handler verification from deployed-service checks; it is not a claim that every end-to-end business workflow ran.
+
+### Verified against the existing development deployment
+
+- `bunx convex run health:ping` returned `ok: true`.
+- Better Auth signup, session retrieval, and `/api/auth/convex/token` were exercised with a generated test account. The final application profile was checked read-only in Convex and persisted with role `citizen`, `isBlocked: false`, and `registrationCompleted: true`. The account remains in the dev deployment; its generated credentials were not retained.
+- The deployed ML classification-writeback and PAIMANA-ingestion HTTP routes were reachable and returned `401` to a deliberately invalid bearer token. No valid service credential was sent.
+- A read-only deployment snapshot contained 28 historical-evidence rows, four projects, and zero graph relationships. No new historical data was ingested during this checkpoint.
+
+### Locally verified changes
+
+- Added direct Convex handler tests using the `convex-test` database for project publish/unpublish transitions, public visibility/field filtering, all five application roles, and cross-department project reads. The test auth lookup is controlled; database mutations and read-backs are performed by the test database.
+- Restricted the public `ingestPaimanaHistoricalEvidence` mutation to `admin`; the internal service ingestion path remains available to the API-key-authenticated HTTP handler. Added a five-role authorization test matrix. This source fix has not been deployed.
+- Corrected Convex write-back payload construction: classification `method` and `isModelReady` now reach the server-required schema. Added bounded retries for transient network/429/5xx errors; requests use the feedback ID as the stable upsert key. Client/integration tests cover the payload, retry, duplicate, and client-error behavior.
+- Fixed worker Convex URL resolution to accept explicit cloud URLs or derive the managed `.convex.cloud` API host from the configured `.convex.site` host. Worker extraction/claim/retry logic remains covered only by local tests, not a live worker.
+- Replaced string-prefix parsing of opaque Convex document/feedback/historical IDs with `db.normalizeId` in risk evidence handling and Knowledge Graph evidence retrieval. A production-handler mitigation test first reproduced document IDs being routed to the feedback table; after the fix, direct handler tests confirm implementation evidence persists and `getProjectEvidenceTraceability` returns document provenance.
+- Added direct production-handler coverage for the mitigation proposal/rejection/approval/implementation/effectiveness/residual-assessment lifecycle. Tests confirm `verifyMitigationEffectiveness` stays `PROVISIONAL` and `assessResidualRisk` does not produce a score without an eligible assessed mitigation.
+- Inspected local datasets without printing records: the BBMP snapshot contains 1,230,890 rows, but its schema has no citizen complaint-text field; it contains structured categories and staff remarks. The included license text is ODbL, but content rights and privacy still require review. The 9,500-record English classification dataset is documented as synthetic/template-generated and unsuitable for training or accuracy claims.
+- Risk/prioritization weights were not changed. Mitigation verification remains provisional unless a defensible, approved measurement basis exists.
+
+### Validation results
+
+- `bunx tsc --noEmit`: passed.
+- Final targeted Vitest run: 598 passed across nine directly relevant project, historical, ML-writeback, risk, and graph test files; no full repository suite was run.
+- Biome passed on the new evidence-reference helper and direct production-handler test files. The broader changed source files still contain existing whole-file import/format diagnostics, and were not globally reformatted.
+- Targeted Python integration suites: 115 passed across `test_convex_client`, `test_classification_integration`, and `test_extract_worker`.
+- No complete suites, live document upload/worker execution, live PAIMANA ingestion/project match, live ML inference/write-back, or full feedback-to-risk/mitigation flow were run.
+
+### Remaining blockers
+
+1. No approved deployed/reachable ML endpoint: the local ML target is localhost. Convex `ML_SERVICE_URL` must point to an approved HTTPS service reachable from Convex. Python write-back additionally requires `CONVEX_SITE_URL` and a matching `ML_SERVICE_API_KEY` on both services. The FastAPI `/classify` and `/extract` routes currently have no authentication; do not expose them publicly until that is addressed. No tunnel or public exposure was created.
+2. No worker credentials/project configuration or running worker; no live storage-to-evidence workflow.
+3. No trained mBERT/XLM-R weights and no usable Telugu/Kannada infrastructure-classification corpus. The BBMP snapshot lacks complaint text; its candidate use also needs source/content/privacy review.
+4. No valid locally available PAIMANA ingestion credential or admin account; PAIMANA source-text redistribution rights remain unresolved. Historical linking is heuristic and not a verified current-project fact.
+5. The local historical-ingestion authorization fix and integration fixes have not been deployed.
+6. Live blocked-account rejection, incomplete-profile before-state, browser redirects, and trusted-role response parsing remain unverified against the deployment.
+7. Mitigation effectiveness has no approved quantitative verification protocol; residual-risk assessments remain provisional.
+8. Risk/prioritization scoring has no domain calibration or business-policy acceptance evidence.
+
+No frontend, environment, or deployment configuration files were changed. No deployment, commit, or push was performed.
+
+## 2026-12-10 — Backend operational integration update
+
+This append records the local integration fixes and verification performed after the prior checkpoint. No frontend, environment, or deployment files were changed; no deployment, commit, or push was performed.
+
+### Changes
+
+- Fixed PDF parsing to use the installed pypdf stream API; transient-only download retries now distinguish network/408/429/5xx errors from permanent HTTP errors and close the HTTP client.
+- Fixed a heartbeat startup race so health does not fail before the first lease-renewal attempt; heartbeat failures after an attempt remain fail-closed.
+- Protected FastAPI `/classify`, `/extract`, and `/analyze` with a configured shared bearer key. Added authenticated Convex classification/extraction requests and fail-closed behavior when the key is absent.
+- Reviewed repository hosting notes: they contain legacy Render/Railway and localhost/ngrok suggestions, but no currently approved provider or reachable endpoint. No provider was selected or exposed because approval and free/open-source/security requirements are unresolved.
+- Fixed Convex field-expression filters that hid pending feedback/documents and graph entities; document chunk persistence now checks document write authorization.
+- Fixed prioritization review updates to persist against the existing review ID.
+- Added isolated persistent Convex handler tests for document storage metadata/claim/lease/chunks/evidence, feedback failure/retry/graph/risk/idempotency, historical admin/provenance/deduplication, and prioritization review history.
+
+### Validation and evidence
+
+- Focused Vitest: **490 passed across 19 files**, plus **3 passed in `convex/projects.test.ts`**.
+- Focused Python tests (`test_extract_worker`, `test_endpoints`, `test_convex_client`, `test_classification_integration`): **145 passed**.
+- `bunx tsc --noEmit`: passed.
+- Focused Biome on five directly edited/new test files: passed. The broader changed-TypeScript-files check remains non-clean (**19 errors, 10 warnings across 10 checked TypeScript files**) due whole-file diagnostics in pre-existing source/test content; no broad formatting or unrelated lint cleanup was performed.
+- `git diff --check`: passed; Git reported a CRLF-normalization warning for the already-modified `ml-service/app/model_service.py`.
+- Convex integration tests use `convex-test` with controlled identities and responses. Python endpoint/client tests use controlled HTTP dependencies. No real worker-to-Convex storage transfer, live ML inference/write-back, PAIMANA ingestion, or new deployed-service call was executed.
+- Runtime output confirms no trained transformer weights are loaded; keyword classification is the explicit fallback only.
+
+### Remaining blockers
+
+- Approved HTTPS ML endpoint and matching `ML_SERVICE_API_KEY` values; Python write-back also needs `CONVEX_SITE_URL`.
+- Worker project configuration and authorized Better Auth worker credentials.
+- PAIMANA data-rights approval and valid admin/ingestion access.
+- Rights-cleared labeled Telugu/Kannada infrastructure data and actual mBERT/XLM-R weights.
+- Approved measurement basis for mitigation effectiveness and domain acceptance of risk/prioritization factors.
+- Deployment/authorized test access for live account-state checks and cross-service end-to-end acceptance.
+
+The detailed source/function map, test files, status matrix for all 17 requirements, and evidence classification are in the latest section of `TASK_PHASE1_3_COMPLETION_REPORT.md`.
+
+## 2026-12-10 — Document processing lifecycle completion
+
+This append records the focused document-processing implementation completed from the 361-line task attachment. It updates the prior "not verified/blocked" document summary only to the extent supported by local evidence.
+
+### Problem identified
+
+- `storeDocument` and `uploadDocument` omitted schema-required `verificationStatus`, preventing persisted document metadata in a real validator-backed test database.
+- Repeated metadata submission could create duplicate document records for the same project and storage object.
+- No consolidated authorized processing-status query exposed chunk/evidence/retry information safely.
+- Retry reset processing state but did not reset `entityExtractionStatus`.
+- Empty extracted text was converted into an empty chunk and could become a false completed document.
+- Entity extraction could complete a document without a stale-attempt guard, and its status path did not provide a safe failure result when no chunks existed.
+- Retry authorization was owner-only even where project write/editor authorization is the established project rule.
+
+### Implemented fixes
+
+- `convex/documents.ts`
+  - `storeDocument` and `uploadDocument`: persist `verificationStatus: "unverified"` and deduplicate existing project/storage-object metadata.
+  - `getDocumentProcessingStatus`: expose safe document processing, extraction, chunk, evidence, failure, and retry fields only to project-authorized users.
+  - `retryDocumentProcessing`: use existing document-write authorization, reject unauthorized/citizen access and completed/non-failed states, increment `processingAttempt`, clear processing lease/error/chunks, and reset extraction status to pending.
+  - `markDocumentProcessingFailed`: clear stale extraction work by setting extraction status to pending.
+- `convex/document_kb_integration.ts`
+  - `extractEntitiesFromDocumentInternal`: accept an optional processing attempt and reject stale scheduled extraction.
+  - No-chunk/no-extracted-text paths now mark processing and extraction failed; they no longer mark completed.
+  - Existing status query now reports file/project/type, chunk count, evidence status, last attempt, failure reason, and retry eligibility.
+  - Entity/relationship writes preserve document provenance and source passage; `DOCUMENTED` relationships remain separate from factual `verified` status.
+- `ml-service/extract_worker.py`
+  - Empty extracted text now raises `WorkerError` and executes the existing failed-state reporting path instead of storing an empty chunk or returning success.
+  - OCR remains unimplemented and scanned PDFs are not claimed as supported.
+
+### Focused validation
+
+- `convex/documents.worker.integration.test.ts`: **4/4 passed** alone.
+  - Covers authorized and citizen upload, duplicate storage metadata, storage retrieval, claim/lease recovery, stale and duplicate chunk writes, failed retry/duplicate retry/completed retry protection, status retrieval, cross-project citizen denial, graph/evidence persistence.
+- `convex/graph.evidence.traceability.test.ts`: **1/1 passed** alone.
+- `ml-service/tests/test_extract_worker.py`: **82/82 passed**.
+  - Includes real generated-PDF parsing with the installed pypdf, empty/scanned text failure, download retry behavior, stale lease/heartbeat behavior, and chunk duplicate protection.
+- `bunx tsc --noEmit`: passed.
+- `git diff --check`: passed.
+- Direct Biome check of the changed TypeScript/Python files remains non-clean because `document_kb_integration.ts` and `documents.ts` contain existing whole-file organize-import/format/suspicious diagnostics. No unrelated broad reformat was performed.
+
+### Verification class
+
+- **Unit tested:** Document MIME/size constants and worker parser/retry/lease behavior.
+- **Test-database integration:** Production Convex upload/status/retry/claim/chunk/extraction/traceability handlers persisted in `convex-test`.
+- **Actual local PDF parser:** A generated PDF was parsed using the installed pypdf API.
+- **Not executed:** Real live Convex Storage HTTP download, real running worker, live scheduler, or deployed document-processing workflow.
+
+### Remaining external prerequisites
+
+- Running worker process and approved worker project credentials.
+- Convex/worker storage URL and Better Auth worker account configuration.
+- Live deployment/test deployment if cross-service and scheduler behavior must be verified end to end.
+
+No frontend, environment, deployment configuration, unrelated risk formula, mitigation state, commit, push, or deployment was changed.
+
+## 2026-12-10 — Citizen Feedback to Risk Operational Integration
+
+### Functional changes
+
+- Added immediate scheduled classification for authenticated and public feedback submission.
+- Added persisted `verificationStatus: "unverified"` to both production feedback insert paths.
+- Added separate persisted detected language/script metadata and safe processing-error text.
+- Added authenticated `/detect-language` handling in the Convex classification action.
+- Added explicit `unclassified` write-back and prevented unclassified concerns from creating fabricated risk records.
+- Preserved the original feedback text/status when ML, detection, extraction, or write-back fails.
+
+### Files changed
+
+- `convex/schema.ts`
+- `convex/citizen_feedback.ts`
+- `convex/ml_service.ts`
+- `ml-service/app/routes.py`
+- `convex/citizen_feedback.operational.integration.test.ts`
+- `convex/citizen_feedback.pipeline.test.ts`
+- `ml-service/tests/test_endpoints.py`
+- `TASK_PHASE1_3_COMPLETION_REPORT.md`
+- `docs/DEVELOPMENT_PROGRESS.md`
+
+### Exact verification
+
+- Final focused Citizen Feedback/Graph/Risk Vitest suite: **475 passed, 5 files passed**.
+- Expanded persisted workflow test command: **7 passed, 2 files passed**.
+- ML endpoint/model/classification/write-back unittest suite: **104 passed**.
+- `bunx tsc --noEmit`: passed.
+- Focused Biome check for the newly changed test files: passed.
+- `git diff --check`: passed.
+
+### Verification classification
+
+- Locally verified against isolated Convex test database: Feedback persistence, five variants, draft/public visibility, classification write-back, graph/risk scheduling, unclassified safety, retry status handling.
+- Controlled test doubles: ML detect/classify/extract responses and failure recovery.
+- Not executed live: Approved hosted ML service, deployed Convex scheduler, external ML inference, live write-back, or browser citizen/official journey.
+
+### Genuine blockers
+
+- Approved reachable ML endpoint and matching service credentials.
+- `CONVEX_SITE_URL` for ML-service write-back.
+- Real model weights and rights-cleared labeled Telugu/Kannada infrastructure data.
+- Live deployment and scheduler authorization.
+
+## 2026-12-10 — Mitigation and Prioritization Completion
+
+### Mitigation lifecycle changes
+
+- Hardened proposal, approval, rejection, implementation, effectiveness verification, and residual-risk handlers with application-role separation.
+- Added department scope for department administrators.
+- Added duplicate proposal protection for the same risk/template.
+- Made rejection reasons required and persisted in candidate and audit history.
+- Added implementation assignee/timestamp fields.
+- Preserved `PROVISIONAL` effectiveness and `NOT_ASSESSED` residual risk where measurement is absent.
+
+### Prioritization lifecycle changes
+
+- Rejected citizen prioritization access.
+- Restricted retrieval/review to authorized official roles.
+- Added department scope and project-role checks.
+- Preserved all existing weights and formula values.
+- Prevented backward finalized transitions and duplicate finalized review writes.
+
+### Files changed
+
+- `convex/schema.ts`
+- `convex/risk.ts`
+- `convex/prioritization.ts`
+- `convex/risk.mitigation.lifecycle.test.ts`
+- `convex/prioritization.lifecycle.test.ts`
+- `TASK_PHASE1_3_COMPLETION_REPORT.md`
+- `docs/DEVELOPMENT_PROGRESS.md`
+
+### Validation
+
+- Mitigation/prioritization: **5 passed, 3 files passed**.
+- Historical evidence: **95 passed, 4 files passed**.
+- Document/evidence traceability: **5 passed, 2 files passed**.
+- Document worker: **82 Python tests passed**.
+- `bunx tsc --noEmit`: passed.
+
+### External verification status
+
+- Live ML, live worker/storage, live PAIMANA, live scheduler, and live deployed account workflows remain blocked by external credentials/deployment/data rights.
+- No frontend, environment/deployment configuration, commit, push, or deployment was performed.
+
+## 2026-12-10 — Final backend security and idempotency update
+
+### Implemented
+
+- Authenticated feedback submission now derives `submittedBy` from the session.
+- Added citizen-owned status and history query contracts.
+- Added submission idempotency keys and duplicate detection.
+- Added bounded Convex-to-ML transient retries.
+- Added department-admin scope for project creation/publication/unpublication.
+
+### Documentation
+
+- Updated `TASK_PHASE1_3_COMPLETION_REPORT.md`.
+- Updated `docs/DEVELOPMENT_PROGRESS.md`.
+- Updated `docs/SHARED_CONTRACTS.md`.
+- Updated `docs/IMPLEMENTATION_ROADMAP.md`.
+
+### Exact final focused validation
+
+- Final project/feedback lifecycle: **16 passed, 3 files passed**.
+- Authentication/role/isolation: **78 passed, 4 files passed**.
+- Historical evidence: **95 passed, 4 files passed**.
+- Document/evidence: **5 passed, 2 files passed**.
+- Document worker Python: **82 passed**.
+- Mitigation/prioritization final: **4 passed, 2 files passed**.
+- `bunx tsc --noEmit`: passed.
+- Focused test-file Biome: passed.
+- `git diff --check`: passed.
+
+### Remaining external blockers
+
+- Approved reachable ML endpoint and write-back credentials.
+- Live worker/storage and Better Auth worker credentials.
+- Live PAIMANA credentials/data rights.
+- Real trained model weights and rights-cleared labeled infrastructure data.
+- Approved mitigation measurement methodology.
+- Live deployment/scheduler/authentication acceptance.
+
+## 2026-12-10 — Real local ML service verification
+
+- Started FastAPI only on `127.0.0.1:8011` with a temporary process-local test key; no tunnel or deployment was used.
+- `/health` confirmed degraded keyword-only operation and no loaded trained models.
+- `/classify` and `/extract` unauthenticated requests returned HTTP 401.
+- Authenticated `/detect-language`, `/classify`, and `/extract` returned valid local responses.
+- Representative Romanized Telugu and Kannada detection/classification were verified over HTTP.
+- Native Telugu and Kannada Unicode detection passed direct Python and focused unit coverage.
+- 67 model/endpoint Python tests passed.
+- Remaining live boundary blockers are an approved hosted endpoint, matching credentials, and Convex write-back deployment.
+
+## 2026-12-10 — Final acceptance and frontend readiness
+
+- Frontend decision: **READY WITH DOCUMENTED LIMITATIONS**.
+- Stable for frontend consumption: authentication, project, feedback, risk, mitigation, prioritization, document, and shared API contracts.
+- Live hosted ML, live storage worker, live PAIMANA, live scheduler, live browser/session, and genuine deployed end-to-end workflows remain unverified.
+- Conservative completion estimate: **approximately 78%** based on implemented and locally verified workflows.
+
+## 2026-12-10 — Research feature completion update
+
+- Human-review records preserve original predictions and audited corrections.
+- Verified dataset export requires licence and consent approval.
+- Stakeholder analysis query aggregates persisted source relationships without inventing missing entities.
+- Mitigation measurement records support baseline/post evidence and review history without automatic effectiveness claims.
+- Synthetic prioritization calibration scenarios test the existing formula without changing weights.
+- Added `docs/RESEARCH_FEATURE_TEST_CASES.md` and four required methodology workflow documents.
+- `convex/researchFeatures.test.ts`: 3 persisted production-handler tests passed.

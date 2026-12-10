@@ -1,0 +1,8 @@
+﻿{
+  "mcpServers": {
+    "hairline": {
+      "type": "http",
+      "url": "https://hairlineui.com/api/mcp"
+    }
+  }
+}

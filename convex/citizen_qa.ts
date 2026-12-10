@@ -7,7 +7,7 @@ type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "analyst" | "planner" | "admin";
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;

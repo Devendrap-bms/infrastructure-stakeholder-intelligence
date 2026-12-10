@@ -192,7 +192,14 @@ class TestSubmitClassification(unittest.TestCase):
         self.assertEqual(result["confidence"], 0.9)
         self.assertEqual(result["subcategory"], "water quality")
         mock_classify.assert_called_once_with("test feedback text", LanguageCode.EN)
-        mock_post.assert_called_once()
+        mock_post.assert_called_once_with(
+            feedback_id="fb1",
+            category="environmental",
+            confidence=0.9,
+            method="keyword",
+            is_model_ready=False,
+            entities=None,
+        )
 
     @patch("app.classification_integration.classify")
     @patch("app.classification_integration.post_classification_results")

@@ -45,6 +45,7 @@ class ModelStatus:
     LID_MODEL: bool = False
     CLASSIFICATION_MODEL: bool = False
     EXTRACTION_MODEL: bool = False
+    CLASSIFICATION_MODEL_NAME: Optional[str] = None
 
     @property
     def keyword_classifier_available(self) -> bool:
@@ -119,11 +120,25 @@ LEGAL_KEYWORDS_EN = [
 
 
 # Telugu native script keywords (తెలుగు)
+# Environment: pollution, air/water quality, waste, flood, drainage, water, environment
 ENVIRONMENTAL_KEYWORDS_TE = [
-    "ప్రకారం", "వాతావరణం", "నీటి నాణ్యత", "వాయువ్య నాణ్యత", "నీటి నాణ్యత",
-    "వ్యర్థాలు", "కచ్చా తరగతి", "వ్యర్థ నిర్వహణ", "ప్రకారం", "తుట్టెందుకు",
-    "వర్షపాతం", "తూక్కడం", "దారుణత", "వాతావరణ నేర్పు", "వాతావరణ సమస్య",
-    "నీటి వ్యవస్థ", "వర్షాలు", "బాధ్యత", "ప్రకృతి",
+    "వరద", "వరదలు", "వర్షం", "నీరు", "రోడ్డు",
+    # Environment
+    "వాతావరణం", "ప్రకృతి", "పర్యావరణం", "వాతావరణ సమస్య", "వాతావరణ నేర్పు",
+    # Water quality
+    "నీటి నాణ్యత", "నీటి నాణ్యతపై", "నీరు", "తూక్కు", "వర్షపాతం", "వర్షం",
+    "నీటి వ్యవస్థ", "సరఫరా", "ప్రవాహం", "వ్యర్థ నిర్వహణ",
+    # Air quality
+    "వాయువ్య నాణ్యత",
+    # Waste
+    "వ్యర్థాలు", "కచ్చా", "బిసిలు", "గంధకరం", "గండి",
+    # Flood/drainage
+    "తూక్కడం", "దారుణత", "బాగితం", "నీటి ప్రకారం",
+    # Infrastructure (water, road related)
+    "రోడ్డు", "రోడ్", "వాహింగ్", "వాహన", "రస్తె", "మార్గం", "దారి",
+    "హైవే", "స్ట్రీట్", "నాషనల్", "పావెట్", "రైలువై",
+    # General environmental concern terms
+    "ప్రకారం", "తుట్టెందుకు", "ప్రమాదం", "భద్రత", "సురక్షత", "నిర్పర",
 ]
 
 SOCIAL_KEYWORDS_TE = [
@@ -132,6 +147,8 @@ SOCIAL_KEYWORDS_TE = [
     "ారుక్యం", "వైద్యం", "ఆరోగ్యం", "శుచిత్తరత", "బాథ",
     "నీటి సరఫరా", "వైద్య సరఫరా", "రవాణా", "ప్రమాదం", "ఉపాధి",
     "ఉద్యోగి", "ఉద్యోగ సంకీర్ణత", "బంధార్థం", "సామాజిక",
+    "రోడ్డు", "వాహనాలు", "మార్గం", "తప్పు", "నెలకు", "విభజన",
+    "పిల్లలు", "బాల్యం", "సంతానం", "ప్రేక్షకులు", "ముగింపు",
 ]
 
 TECHNICAL_KEYWORDS_TE = [
@@ -140,6 +157,8 @@ TECHNICAL_KEYWORDS_TE = [
     "డిజైన్", "నాణ్యత", "ప్రతిభ", "తల్లి", "వైద్యుడు",
     "ప్రతిబంధం", "సమయపు", "రుటుకో", "పెట్టుబడి", "దొంగులు",
     "నిర్మాణ ఖర్చు", "ఇంధనం", "విద్యుత్", "సరకువల", "పైప్‌లు",
+    "రోడ్", "హైవే", "స్ట్రీట్", "నాషనల్", "హైవే", "పావెట్",
+    "నిర్మాణ", "ముద్రణ", "అమ్మక", "దిశ", "రహదారి", "మార్చు", "సమస్య",
 ]
 
 FINANCIAL_KEYWORDS_TE = [
@@ -158,11 +177,27 @@ LEGAL_KEYWORDS_TE = [
 
 
 # Kannada native script keywords (ಕನ್ನಡ)
+# Environment: pollution, air/water quality, waste, flood, drainage, water, environment
 ENVIRONMENTAL_KEYWORDS_KN = [
-    "ಪರಿಸರ", "ವಾತಾವರಣ", "ನೀರಿನ ಗುಣಮಟ್ಟ", "ವಾಯು ಗುಣಮಟ್ಟ",
+    "ಮಳೆ", "ಭಾರಿ ಮಳೆ", "ನೀರು", "ರಸ್ತೆ", "ಪ್ರವಾಹ",
+    # Environment
+    "ಪರಿಸರ", "ವಾತಾವರಣ", "ಪರಿಸರ ಸಮಸ್ಯೆ", "ಪ್ರಕೃತಿ",
+    # Water quality
+    "ನೀರಿನ ಗುಣಮಟ್ಟ", "ನೀರಿನ್ಯಾಜಕ", "ನೀರು", "ತೂಕ್ಕು", "ಮಳೆಗಾವಿ", "ಮಲೆಮಳೆ",
+    "ನೀರಿನ್ಯಾಜಕ", "ಸರಫರೆ", "ಪ್ರವಾಹ", "ತಾರೆ",
+    # Air quality
+    "ವಾಯು ಗುಣಮಟ್ಟ",
+    # Waste
     "ವ್ಯರ್ಥ", "ಕಚೆದು ತರ್ಗ", "ಬಿಸಿಲು", "ತೂಕ್ಕು",
-    "ಮಳೆಗಾವಿ", "ತುರೆಹುಿ", "ಮಲೆಮಳೆ", "ಪರಿಸರ ಸಮಸ್ಯೆ",
-    "ನೀರಿನ್ಯಾಜಕ", "ಸ್ಟ್ಯೂಯಚ್ಚು", "ಮಳೆಯಾಟ", "ಪ್ರಕೃತಿ",
+    # Flood/drainage
+    "ತುರೆಹುಿ", "ಕಲೆಮಳೆ", "ಪರಿಸರ ಸಮಸ್ಯೆ",
+    # Infrastructure (water, road related)
+    "ರೋಡ್", "ರಸ್ತೆ", "ರಹದ", "ಮಾರ್ಗ", "ದಾರಿ", "ಹೈವೇ", "ಸ್ಟ್ರೀಟ್",
+    "ಫ್ಲಡ್", "ವಾವಳಿ", "ಮಳೆ", "ವಿಷಯ",
+    # General environmental concern terms
+    "ಅಪಾಯ", "ಸುರಕ್ಷತೆ", "ಭದ್ರತಾ", "ಆಪತ್ತ", "ನಿರ್ಪರ",
+    # Road/highway
+    "ಹೈವೇ", "ಪಾವೆಟ್", "ನೇಷನಲ್",
 ]
 
 SOCIAL_KEYWORDS_KN = [
@@ -171,6 +206,8 @@ SOCIAL_KEYWORDS_KN = [
     "ಮತ್ತೆ", "ಆರೋಗ್ಯ", "ಶುಚಿತ್ವ", "ತೈ ಸಾಗಿನ", "ನೀರು",
     "ವಿದ್ಯುತ್", "ಸಾರಿಗೆ", "ಹಾದಿ", "ಕೆಲಸ",
     "ಉದ್ಯೋಗಿ", "ಬೆಳವಣಿಗೆ", "ಜನಸಮೂಹ", "ನಿರ್ವಹಣೆ",
+    "ರೋಡ್", "ವಾಹನ", "ಮಾರ್ಗ", "ತಪ್ಪು", "ಯಮನ", "ವಿಭಜನೆ",
+    "ಮಕ್ಕಳು", "ಬಾಲ್ಯಂ", "ಸಂತಾನ", "ಮುಗಿದು",
 ]
 
 TECHNICAL_KEYWORDS_KN = [
@@ -179,6 +216,8 @@ TECHNICAL_KEYWORDS_KN = [
     "ನಾಣ್ಯತೆ", "ಸಾಮಗ್ರಿ", "ಕಲೆ", "ಉಡುಪಿನ", "ಕಾರ್ಯ",
     "ಸಮಯದ", "ಯೋಜನೆ", "ಪ್ರಾರಂಭ", "ಮುಗಿದು", "ನಿರ್ಮಾಣ ಖರ್ಚು",
     "ವಿದ್ಯುತ್", "ಪೈಪ್", "ಸರ್ಕುವಲ್", "ಬ್ರೋಡ್", "ತಂಡ",
+    "ರೋಡ್", "ಹೈವೇ", "ಸ್ಟ್ರೀಟ್", "ನೇಷನಲ್", "ಹೈವೇ", "ಪಾವೆಟ್",
+    "ನಿರ್ಮಣ", "ನಕಶಾ", "ಮಾರ್ಗ", "ಕಾರ್ಯ", "ಸಮಸ್ಯೆ", "ರಹದ", "ರಸ್ತೆಯಲ್ಲಿ",
 ]
 
 FINANCIAL_KEYWORDS_KN = [
@@ -197,11 +236,20 @@ LEGAL_KEYWORDS_KN = [
 
 
 # Romanized Telugu keywords (transliterated to Latin script)
+# Romanized Telugu keywords (transliterated to Latin script)
 ENVIRONMENTAL_KEYWORDS_TE_LATN = [
     "prakaram", "vaatambara", "neeti naanmath", "vaayvaatambara naanmath",
     "vyarthalu", "kachcha tagga", "vyartha nirodhana", "biscalu", "tettuku",
     "malegavi", "tetuku", "drainage", "vaatambara", "pratistha", "purusha",
     "neeru", "stuyachu", "maleato", "prapathi",
+    # Water-related
+    "neelu", "nee", "neeru", "nuru", "nillu", "neeli",
+    # Flood
+    "tettuku", "tetuku", "turbuku", "malehide",
+    # Environment
+    "vaatambara samasye", "parisaara samasye",
+    # Road
+    "raaste", "raasthe", "maalai", "kaavu", "saath", "velu", "marga", "darvu",
 ]
 
 SOCIAL_KEYWORDS_TE_LATN = [
@@ -235,11 +283,25 @@ LEGAL_KEYWORDS_TE_LATN = [
 
 
 # Romanized Kannada keywords (transliterated to Latin script)
+# Includes multiple transliteration schemes for robustness
+# Romanized Kannada keywords (transliterated to Latin script)
 ENVIRONMENTAL_KEYWORDS_KN_LATN = [
+    "bhari", "male", "maley", "maḷe", "maḷeya", "neeru",
+    # Standard transliteration
     "parisaara", "vaatambara", "neeri gunamata", "vaayu gunamata",
     "vyartha", "kachada taggare", "samasye", "bisculu", "tettku",
     "malegavi", "turbuku", "malehide", "parisaara samasye",
     "neerinyaaja", "stuyachu", "maleato", "prapathi",
+    "road", "highway", "street", "flood", "drainage", "water", "school",
+    "children", "safety", "sudden", "rain", "muktad",
+    # Kannada-script-in-Latin (alternative transliteration)
+    "rastheyalli", "raste", "rasthe", "maleyadaga", "maleya", "made",
+    "neeru", "nilu", "neeru", "neer",
+    "apaya", "apaya", "apaya", "pramadanda",
+    "makkalu", "makkalige", "makku",
+    "bheeri", "bhari", "malele",
+    "road", "highway", "street", "water", "drain",
+    "flood", "drainage", "rain", "weather", "disaster",
 ]
 
 SOCIAL_KEYWORDS_KN_LATN = [
@@ -248,13 +310,25 @@ SOCIAL_KEYWORDS_KN_LATN = [
     "matte", "aarogya", "shuchihta", "taai sagina", "neeru",
     "vidyuth", "sarige", "hade", "kelse",
     "yogisi", "balevarege", "janasamooha", "nirodhane",
+    "road", "highway", "street", "water", "drain",
+    # Kannada-script-in-Latin
+    "makkalu", "makkalige", "balebaruttadane",
+    "pramadam", "apāya", "apaya",
+    "bhari", "bhāri", "maḷele", "maḍe",
 ]
 
 TECHNICAL_KEYWORDS_KN_LATN = [
+    "raste", "nirdanam", "problem", "construction",
     "dina", "nirmaan", "mannu", "raste", "naalchu", "ettoku",
     "dosha", "tappu", "taantrika", "vikasa", "daizain",
     "naanmatha", "samathy", "kaale", "yojane", "pratyam",
     "mugidu", "nirmaan", "neeri", "paypla", "saruval",
+    "road", "construction", "bridge", "work", "material", "cement",
+    # Kannada-script-in-Latin
+    "rastheyalli", "rasthe", "raste", "maḷeyādāga", "maḍe",
+    "nīru", "nillu", "neeru",
+    "apāya", "apaya",
+    "makkalu", "makkalige",
 ]
 
 FINANCIAL_KEYWORDS_KN_LATN = [
@@ -274,6 +348,8 @@ LEGAL_KEYWORDS_KN_LATN = [
 
 # Global model instances
 _classifier = None
+_tokenizer = None
+_classifier_labels: List[str] = []
 _device = "cpu"
 
 
@@ -324,17 +400,54 @@ def initialize_models(device_str: str = None):
 def load_trained_model(model_name: str) -> bool:
     """Load a trained model and update MODEL_STATUS flags.
 
-    Returns True if model loaded successfully, False otherwise.
+    Only accepts BERT/XLM-R checkpoints with the five expected label names,
+    because a base encoder or an uninitialized classification head is not ready
+    for inference.
     """
-    global _classifier
+    global _classifier, _tokenizer, _classifier_labels
+    ModelStatus.CLASSIFICATION_MODEL = False
+    ModelStatus.CLASSIFICATION_MODEL_NAME = None
+    _classifier = None
+    _tokenizer = None
+    _classifier_labels = []
+
     try:
-        if "bert" in model_name.lower() or "xlm-roberta" in model_name.lower():
-            from transformers import AutoModelForSequenceClassification, AutoTokenizer
-            _classifier = AutoModelForSequenceClassification.from_pretrained(model_name)
-            _tokenizer = AutoTokenizer.from_pretrained(model_name)
-            ModelStatus.CLASSIFICATION_MODEL = True
-            print(f"Loaded trained classification model: {model_name}")
-            return True
+        from transformers import (
+            AutoConfig,
+            AutoModelForSequenceClassification,
+            AutoTokenizer,
+        )
+
+        config = AutoConfig.from_pretrained(model_name)
+        if config.model_type not in {"bert", "xlm-roberta"}:
+            print(f"Unsupported classification model type: {config.model_type}")
+            return False
+
+        num_labels = int(getattr(config, "num_labels", 0))
+        id2label = getattr(config, "id2label", {})
+        labels = [
+            str(id2label.get(index, id2label.get(str(index), ""))).lower()
+            for index in range(num_labels)
+        ]
+        if num_labels != len(CATEGORIES) or set(labels) != set(CATEGORIES):
+            print(
+                "Classification checkpoint must define exactly the five "
+                "infrastructure category labels"
+            )
+            return False
+
+        classifier = AutoModelForSequenceClassification.from_pretrained(model_name)
+        tokenizer = AutoTokenizer.from_pretrained(model_name)
+        classifier.to(_device)
+        classifier.eval()
+
+        _classifier = classifier
+        _tokenizer = tokenizer
+        _classifier_labels = labels
+        ModelStatus.CLASSIFICATION_MODEL = True
+        ModelStatus.CLASSIFICATION_MODEL_NAME = model_name
+        print(f"Loaded trained classification model: {model_name}")
+        return True
     except Exception as e:
         print(f"Failed to load {model_name}: {e}")
     return False
@@ -402,10 +515,37 @@ def detect_language(text: str, language: Optional[LanguageCode] = None) -> Detec
         "neeri", "balu", "mannu", "raste", "taalu",
         "balebaruttadane", "vattutu", "bechchu", "baage", "belli",
         "manchu", "belaku", "dina", "hara", "korbu",
+        "parisaara", "samasye", "nirdanam", "rasteyalli",
+        "maadanu", "nidane", "hara", "kudle", "bannade",
     ]
 
-    # Check Romanized Kannada first (has more unique keywords)
-    # These keywords are unique to Kannada and shouldn't match Telugu
+    # Check strong Romanized Kannada markers before shared/overlapping terms.
+    romanized_kn_strong = [
+        "namma", "pradesha", "pradeshadalli", "nilluttide",
+        "nirmaanadinda", "raste", "nilluttide", "nirdanam",
+    ]
+    for kw in romanized_kn_strong:
+        if kw in text_lower:
+            return DetectLanguageResponse(
+                language="kn-Latn",
+                confidence=0.90,
+                script="Latin",
+            )
+
+    # Check strong Romanized Telugu markers before shared/overlapping terms.
+    romanized_te_strong = [
+        "maa", "prantam", "prantham", "nilichipothondi",
+        "nirmaanam", "valla", "meeru", "andariki",
+    ]
+    for kw in romanized_te_strong:
+        if kw in text_lower:
+            return DetectLanguageResponse(
+                language="te-Latn",
+                confidence=0.90,
+                script="Latin",
+            )
+
+    # Check remaining Romanized Kannada unique keywords.
     kn_unique_patterns = ["nenage", "balebaruttadane", "nanage", "prakasa", "vikaasha", "sukku", "belaku", "vattutu", "bechchu", "baage", "manchu"]
     for kw in kn_unique_patterns:
         if kw in text_lower:
@@ -462,9 +602,41 @@ def classify(text: str, language: Optional[LanguageCode] = None) -> Classificati
     text_lower = text.lower()
     detected_lang = language or detect_language(text).language
 
-    # Use ML model if loaded, otherwise use keyword-based fallback
-    if ModelStatus.CLASSIFICATION_MODEL and _classifier is not None:
-        raise ModelNotReadyError("ML model logic not implemented yet")
+    if ModelStatus.CLASSIFICATION_MODEL:
+        if _classifier is None or _tokenizer is None or not _classifier_labels:
+            raise ModelNotReadyError(
+                "Classification model is marked ready but inference resources are unavailable"
+            )
+        try:
+            inputs = _tokenizer(
+                text,
+                truncation=True,
+                max_length=512,
+                return_tensors="pt",
+            )
+            inputs = {key: value.to(_device) for key, value in inputs.items()}
+            with torch_no_grad():
+                logits = _classifier(**inputs).logits
+                probabilities = F.softmax(logits, dim=-1)[0]
+            predicted_index = int(torch.argmax(probabilities).item())
+            category = _classifier_labels[predicted_index]
+            if category not in CATEGORIES:
+                raise ModelNotReadyError(
+                    f"Model returned unsupported category label: {category}"
+                )
+            return ClassificationResult(
+                category=category,
+                confidence=round(float(probabilities[predicted_index].item()), 4),
+                subcategory=None,
+                method="ml_model",
+                isModelReady=True,
+            )
+        except ModelNotReadyError:
+            raise
+        except Exception as e:
+            raise ModelNotReadyError(
+                f"Classification model inference failed: {e}"
+            ) from e
 
     # Select keyword sets based on detected/applied language
     if detected_lang in ("te", "te-Latn"):
@@ -488,11 +660,11 @@ def classify(text: str, language: Optional[LanguageCode] = None) -> Classificati
 
     # Count keyword matches for each category
     scores = {
-        "environmental": sum(1 for kw in env_keywords if kw in text_lower),
-        "social": sum(1 for kw in social_keywords if kw in text_lower),
-        "technical": sum(1 for kw in technical_keywords if kw in text_lower),
-        "financial": sum(1 for kw in financial_keywords if kw in text_lower),
-        "legal": sum(1 for kw in legal_keywords if kw in text_lower),
+        "environmental": sum(1 for kw in env_keywords if kw.lower() in text_lower),
+        "social": sum(1 for kw in social_keywords if kw.lower() in text_lower),
+        "technical": sum(1 for kw in technical_keywords if kw.lower() in text_lower),
+        "financial": sum(1 for kw in financial_keywords if kw.lower() in text_lower),
+        "legal": sum(1 for kw in legal_keywords if kw.lower() in text_lower),
     }
 
     total_matches = sum(scores.values())
@@ -527,28 +699,52 @@ def classify(text: str, language: Optional[LanguageCode] = None) -> Classificati
 
 
 def extract_entities(text: str, language: Optional[LanguageCode] = None) -> EntityExtraction:
-    """Extract entities from text using pattern-based extraction."""
+    """Extract entities from text using pattern-based extraction.
+
+    Supports multiple language scripts:
+    - English: Location patterns, infrastructure types
+    - Telugu: Infrastructure location terms (మార్గం, రోడ్డు, హైవే)
+    - Kannada: Infrastructure location terms (ರಸ್ತೆ, ರೋಡ್, ಹೈವೇ)
+    """
     locations = []
     stakeholders = []
     infrastructure_types = []
     dates = []
 
-    # Location patterns
-    location_patterns = [
+    text_lower = text.lower()
+
+    # Location patterns - English
+    location_patterns_en = [
         r'(?:in|at|near|between)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})',
         r'\b(Bengaluru|Bangalore|Mysore|Hubli|Belagavi|Kolkata|Delhi|Mumbai|Hyderabad|Chennai|Ahmedabad)\b',
         r'\b(Ward\s*\d+|Zone\s*\d+|Sector\s*\d+)\b',
     ]
 
-    for pattern in location_patterns:
+    for pattern in location_patterns_en:
         matches = re.findall(pattern, text, re.IGNORECASE)
         locations.extend([m if isinstance(m, str) else m[0] for m in matches if m])
 
-    # Infrastructure type patterns based on classification categories
+    # Telugu location terms
+    telugu_locations = [
+        "మార్గం", "రోడ్డు", "రోడ్", "హైవే", "స్ట్రీట్", "దారి", "రస్తె",
+    ]
+    for loc in telugu_locations:
+        if loc in text or loc.lower() in text_lower:
+            locations.append(loc)
+
+    # Kannada location terms
+    kannada_locations = [
+        "ರಸ್ತೆ", "ರೋಡ್", "ಹೈವೇ", "ಸ್ಟ್ರೀಟ್", "ದಾರಿ", "ಮಾರ್ಗ", "ರಹದ",
+    ]
+    for loc in kannada_locations:
+        if loc in text or loc.lower() in text_lower:
+            locations.append(loc)
+
+    # Infrastructure type patterns - English
     infra_patterns = {
         "power_transmission": r'\b(transmission|substation|transformer|grid|electrif|power|line|tower|substation)',
         "road_highway": r'\b(road|highway|street|avenue|drive|boulevard|NH-?\d+|national\s+highway|road\s+construction)',
-        "water_supply": r'\b(water|pipeline|sewerage|drainage|irrigation|well|reservoir|water\s+treatment)',
+        "water_supply": r'\b(water|pipeline|sewerage|drainage|irrigation|well|reservoir|water\s+treatment|flood)',
         "railway": r'\b(railway|rail|metro|station|track|railway\s+station)',
         "healthcare": r'\b(hospital|clinic|sanitarium|health|medical|hospital\s+building)',
         "airport": r'\b(airport|atf|aerodrome|runway)',
@@ -557,6 +753,32 @@ def extract_entities(text: str, language: Optional[LanguageCode] = None) -> Enti
     for tag, pattern in infra_patterns.items():
         if re.search(pattern, text, re.IGNORECASE):
             infrastructure_types.append(tag)
+
+    # Telugu infrastructure terms
+    telugu_infra = {
+        "road_highway": ["రోడ్డు", "రోడ్", "హైవే", "స్ట్రీట్", "పావెట్", "నాషనల్", "దారి", "మార్గం", "రస్తె"],
+        "water_supply": ["నీరు", "తూక్కు", "సరఫరా", "వ్యర్థ నిర్వహణ", "నీటి వ్యవస్థ", "నీటి నాణ్యత"],
+        "flood": ["తూక్కడం", "దారుణత", "బాగితం"],
+        "environmental": ["వాతావరణం", "ప్రకృతి", "పర్యావరణం"],
+    }
+
+    for tag, terms in telugu_infra.items():
+        for term in terms:
+            if term in text or term.lower() in text_lower:
+                infrastructure_types.append(tag)
+
+    # Kannada infrastructure terms
+    kannada_infra = {
+        "road_highway": ["ರಸ್ತೆ", "ರೋಡ್", "ಹೈವೇ", "ಸ್ಟ್ರೀಟ್", "ಪಾವೆಟ್", "ನೇಷನಲ್", "ದಾರಿ", "ಮಾರ್ಗ", "ರಹದ"],
+        "water_supply": ["ನೀರು", "ತೂಕ್ಕು", "ಸರಫರೆ", "ನೀರಿನ್ಯಾಜಕ", "ತಾರೆ", "ಮಳೆ"],
+        "flood": ["ತುರೆಹುಿ", "ಮಲೆಮಳೆ", "ಕಲೆಮಳೆ", "ಪ್ರವಾಹ"],
+        "environmental": ["ಪರಿಸರ", "ವಾತಾವರಣ", "ಪರಿಸರ ಸಮಸ್ಯೆ"],
+    }
+
+    for tag, terms in kannada_infra.items():
+        for term in terms:
+            if term in text or term.lower() in text_lower:
+                infrastructure_types.append(tag)
 
     # Date patterns
     date_patterns = [
@@ -569,6 +791,7 @@ def extract_entities(text: str, language: Optional[LanguageCode] = None) -> Enti
         matches = re.findall(pattern, text, re.IGNORECASE)
         dates.extend(matches)
 
+    # Deduplicate
     return EntityExtraction(
         locations=list(dict.fromkeys(locations)),
         stakeholders=list(dict.fromkeys(stakeholders)),

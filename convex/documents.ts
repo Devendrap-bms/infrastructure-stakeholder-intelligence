@@ -1,5 +1,9 @@
 import { v } from "convex/values";
-import { mutation, query, httpAction } from "./_generated/server";
+import {
+  mutation,
+  query,
+  httpAction,
+} from "./_generated/server";
 import { authComponent } from "./auth";
 import { internal } from "./_generated/api";
 
@@ -10,9 +14,14 @@ const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_MIME_TYPES = [
   "application/pdf",
   "text/plain",
-  "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
+const MIME_TYPE_BY_EXTENSION: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".txt": "text/plain",
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
 
 // Document type constants (not used yet, but kept for future validation)
 const _DOCUMENT_TYPES = [
@@ -30,12 +39,37 @@ type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "analyst" | "planner" | "admin";
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;
   createdAt: number;
+  departmentId?: string;
 };
+
+function validateFileName(fileName: string) {
+  const trimmedName = fileName.trim();
+  if (
+    trimmedName.length === 0 ||
+    trimmedName.length > 255 ||
+    /[\\/\0]/.test(trimmedName)
+  ) {
+    throw new Error("Invalid file name");
+  }
+  return trimmedName;
+}
+
+function validateSupportedFile(fileName: string, mimeType: string) {
+  const normalizedName = validateFileName(fileName);
+  const extension = normalizedName.slice(normalizedName.lastIndexOf(".")).toLowerCase();
+  if (
+    !ALLOWED_MIME_TYPES.includes(mimeType) ||
+    MIME_TYPE_BY_EXTENSION[extension] !== mimeType
+  ) {
+    throw new Error("Only PDF, TXT, and DOCX documents are supported");
+  }
+  return normalizedName;
+}
 
 async function getCurrentAppUser(ctx: unknown): Promise<AppUser | null> {
   const db = (ctx as any).db;
@@ -60,7 +94,7 @@ async function checkUserAuthorized(ctx: unknown): Promise<AppUser> {
   const user = await getCurrentAppUser(ctx);
   if (!user) throw new Error("Not authenticated");
   if (user.isBlocked) throw new Error("Account is blocked");
-  // registrationCompleted doesn't apply for document uploads
+  if (!user.registrationCompleted) throw new Error("Account not registered");
   return user;
 }
 
@@ -75,9 +109,10 @@ async function checkProjectAccess(
   const project = await db.get(projectId);
   if (!project) throw new Error("Project not found");
 
-  if (project.ownerId === currentUser.authId) return "owner";
+  if (currentUser.role === "citizen") return "none";
+  if (currentUser.role === "admin") return "owner";
+  if (currentUser.role === "analyst") return "member";
 
-  // Use any to avoid type inference issues with chained eq calls
   const membership = (await db
     .query("project_members")
     .withIndex("project_user", (q: any) =>
@@ -85,7 +120,64 @@ async function checkProjectAccess(
     )
     .first()) as any;
 
+  if (currentUser.role === "department_admin") {
+    if (
+      !project.departmentId ||
+      project.departmentId !== currentUser.departmentId
+    ) {
+      return "none";
+    }
+    const departmentMembership = await db
+      .query("department_members")
+      .withIndex("by_department_user", (q: any) =>
+        q
+          .eq("departmentId", project.departmentId)
+          .eq("userId", currentUser.authId),
+      )
+      .first();
+    return departmentMembership?.role === "admin" ? "member" : "none";
+  }
+
+  if (
+    project.departmentId &&
+    project.departmentId !== currentUser.departmentId
+  ) {
+    const departmentMembership = await db
+      .query("department_members")
+      .withIndex("by_department_user", (q: any) =>
+        q
+          .eq("departmentId", project.departmentId)
+          .eq("userId", currentUser.authId),
+      )
+      .first();
+    if (!departmentMembership) return "none";
+  }
+
+  if (project.ownerId === currentUser.authId) return "owner";
   return membership ? "member" : "none";
+}
+
+async function checkDocumentWriteAccess(
+  ctx: unknown,
+  projectId: string,
+  currentUser: AppUser,
+  accessLevel: "owner" | "member" | "none",
+) {
+  if (currentUser.role === "admin") return;
+  if (currentUser.role !== "project_manager" || accessLevel === "none") {
+    throw new Error("Unauthorized: Project manager access required");
+  }
+  if (accessLevel === "owner") return;
+
+  const membership = await (ctx as any).db
+    .query("project_members")
+    .withIndex("project_user", (q: any) =>
+      q.eq("projectId", projectId).eq("userId", currentUser.authId),
+    )
+    .first();
+  if (membership?.role !== "editor") {
+    throw new Error("Unauthorized: Project editor access required");
+  }
 }
 
 // Generate a pre-signed upload URL for document upload
@@ -105,6 +197,24 @@ export const generateUploadUrl = mutation({
       v.literal("SIA"),
       v.literal("feasibility_report"),
       v.literal("public_hearing_record"),
+      v.literal("project_proposal"),
+      v.literal("technical_design"),
+      v.literal("engineering_drawings"),
+      v.literal("structural_design"),
+      v.literal("boq"),
+      v.literal("construction_specifications"),
+      v.literal("tender_notice"),
+      v.literal("work_order"),
+      v.literal("contract_agreement"),
+      v.literal("monthly_progress_report"),
+      v.literal("inspection_report"),
+      v.literal("audit_report"),
+      v.literal("completion_report"),
+      v.literal("land_acquisition"),
+      v.literal("noc"),
+      v.literal("geographical_map"),
+      v.literal("site_photograph"),
+      v.literal("supporting_report"),
     ),
     mimeType: v.string(),
   },
@@ -120,16 +230,15 @@ export const generateUploadUrl = mutation({
       throw new Error("Unauthorized: Project access required");
     }
 
-    // Validate file type
-    if (!ALLOWED_MIME_TYPES.includes(args.mimeType)) {
-      throw new Error(
-        `Invalid file type. Allowed types: ${ALLOWED_MIME_TYPES.join(", ")}`,
-      );
-    }
+    await checkDocumentWriteAccess(
+      ctx,
+      args.projectId,
+      currentUser,
+      accessLevel,
+    );
+    validateSupportedFile(args.fileName, args.mimeType);
 
-    // Generate upload URL - Convex generates a storage ID internally
-    const uploadUrl =
-      ctx.storage?.generateUploadUrl?.() || `https://api.convex.dev/v1/storage`;
+    const uploadUrl = await ctx.storage.generateUploadUrl();
 
     return { uploadUrl };
   },
@@ -149,6 +258,24 @@ export const storeDocument = mutation({
       v.literal("SIA"),
       v.literal("feasibility_report"),
       v.literal("public_hearing_record"),
+      v.literal("project_proposal"),
+      v.literal("technical_design"),
+      v.literal("engineering_drawings"),
+      v.literal("structural_design"),
+      v.literal("boq"),
+      v.literal("construction_specifications"),
+      v.literal("tender_notice"),
+      v.literal("work_order"),
+      v.literal("contract_agreement"),
+      v.literal("monthly_progress_report"),
+      v.literal("inspection_report"),
+      v.literal("audit_report"),
+      v.literal("completion_report"),
+      v.literal("land_acquisition"),
+      v.literal("noc"),
+      v.literal("geographical_map"),
+      v.literal("site_photograph"),
+      v.literal("supporting_report"),
     ),
     provenance: v.string(),
     metadata: v.object({
@@ -169,41 +296,55 @@ export const storeDocument = mutation({
     if (accessLevel === "none") {
       throw new Error("Unauthorized: Project access required");
     }
+    await checkDocumentWriteAccess(
+      ctx,
+      args.projectId,
+      currentUser,
+      accessLevel,
+    );
 
-    // Retrieve actual storage metadata - do not trust client-provided values
-    let storageMetadata: { size?: number; contentType?: string } | null = null;
-    try {
-      storageMetadata = await (ctx.db as any).system?.get?.(
-        "_storage",
-        args.storageId,
-      );
-    } catch (_e) {
-      // Storage object not found or other error
-    }
+    const storageMetadata = await (ctx.db as any).system.get(
+      "_storage",
+      args.storageId,
+    ) as { size?: number; contentType?: string } | null;
 
     if (!storageMetadata) {
       throw new Error("Storage object not found for provided storageId");
     }
 
-    // Validate actual file size
-    const actualFileSize = storageMetadata.size ?? 0;
-    if (actualFileSize > MAX_FILE_SIZE) {
-      throw new Error("File size exceeds maximum allowed (50MB)");
+    const actualFileSize = storageMetadata.size;
+    if (
+      actualFileSize === undefined ||
+      actualFileSize <= 0 ||
+      actualFileSize > MAX_FILE_SIZE
+    ) {
+      throw new Error("File size must be between 1 byte and 50MB");
     }
 
-    // Validate actual content type against allowed MIME types
     const actualContentType = storageMetadata.contentType;
-    if (!actualContentType || !ALLOWED_MIME_TYPES.includes(actualContentType)) {
-      throw new Error(
-        `Invalid file type. Allowed types: ${ALLOWED_MIME_TYPES.join(", ")}`,
-      );
+    if (!actualContentType) {
+      throw new Error("Uploaded file is missing a content type");
     }
+    const fileName = validateSupportedFile(args.fileName, actualContentType);
 
     const now = Date.now();
 
-    const documentId = ctx.db.insert("documents", {
+    const existingDocument = await ctx.db
+      .query("documents")
+      .filter((q: any) =>
+        q.and(
+          q.eq(q.field("projectId"), args.projectId),
+          q.eq(q.field("storageId"), args.storageId),
+        ),
+      )
+      .first();
+    if (existingDocument) {
+      return { documentId: existingDocument._id, duplicate: true };
+    }
+
+    const documentId = await ctx.db.insert("documents", {
       projectId: args.projectId,
-      fileName: args.fileName,
+      fileName,
       documentType: args.documentType,
       mimeType: actualContentType,
       fileSize: actualFileSize,
@@ -215,6 +356,7 @@ export const storeDocument = mutation({
       processingAttempt: 0,
       entityExtractionStatus: "pending",
       totalChunks: undefined,
+      verificationStatus: "unverified",
       uploadedBy: currentUser.authId,
       uploadedAt: now,
       updatedAt: now,
@@ -227,7 +369,7 @@ export const storeDocument = mutation({
       },
     });
 
-    return { documentId };
+    return { documentId, duplicate: false };
   },
 });
 
@@ -245,6 +387,24 @@ export const uploadDocument = mutation({
       v.literal("SIA"),
       v.literal("feasibility_report"),
       v.literal("public_hearing_record"),
+      v.literal("project_proposal"),
+      v.literal("technical_design"),
+      v.literal("engineering_drawings"),
+      v.literal("structural_design"),
+      v.literal("boq"),
+      v.literal("construction_specifications"),
+      v.literal("tender_notice"),
+      v.literal("work_order"),
+      v.literal("contract_agreement"),
+      v.literal("monthly_progress_report"),
+      v.literal("inspection_report"),
+      v.literal("audit_report"),
+      v.literal("completion_report"),
+      v.literal("land_acquisition"),
+      v.literal("noc"),
+      v.literal("geographical_map"),
+      v.literal("site_photograph"),
+      v.literal("supporting_report"),
     ),
     provenance: v.string(),
     metadata: v.object({
@@ -265,41 +425,55 @@ export const uploadDocument = mutation({
     if (accessLevel === "none") {
       throw new Error("Unauthorized: Project access required");
     }
+    await checkDocumentWriteAccess(
+      ctx,
+      args.projectId,
+      currentUser,
+      accessLevel,
+    );
 
-    // Retrieve actual storage metadata - do not trust client-provided values
-    let storageMetadata: { size?: number; contentType?: string } | null = null;
-    try {
-      storageMetadata = await (ctx.db as any).system?.get?.(
-        "_storage",
-        args.storageId,
-      );
-    } catch (_e) {
-      // Storage object not found or other error
-    }
+    const storageMetadata = await (ctx.db as any).system.get(
+      "_storage",
+      args.storageId,
+    ) as { size?: number; contentType?: string } | null;
 
     if (!storageMetadata) {
       throw new Error("Storage object not found for provided storageId");
     }
 
-    // Validate actual file size
-    const actualFileSize = storageMetadata.size ?? 0;
-    if (actualFileSize > MAX_FILE_SIZE) {
-      throw new Error("File size exceeds maximum allowed (50MB)");
+    const actualFileSize = storageMetadata.size;
+    if (
+      actualFileSize === undefined ||
+      actualFileSize <= 0 ||
+      actualFileSize > MAX_FILE_SIZE
+    ) {
+      throw new Error("File size must be between 1 byte and 50MB");
     }
 
-    // Validate actual content type against allowed MIME types
     const actualContentType = storageMetadata.contentType;
-    if (!actualContentType || !ALLOWED_MIME_TYPES.includes(actualContentType)) {
-      throw new Error(
-        `Invalid file type. Allowed types: ${ALLOWED_MIME_TYPES.join(", ")}`,
-      );
+    if (!actualContentType) {
+      throw new Error("Uploaded file is missing a content type");
     }
+    const fileName = validateSupportedFile(args.fileName, actualContentType);
 
     const now = Date.now();
 
-    const documentId = ctx.db.insert("documents", {
+    const existingDocument = await ctx.db
+      .query("documents")
+      .filter((q: any) =>
+        q.and(
+          q.eq(q.field("projectId"), args.projectId),
+          q.eq(q.field("storageId"), args.storageId),
+        ),
+      )
+      .first();
+    if (existingDocument) {
+      return { documentId: existingDocument._id, duplicate: true };
+    }
+
+    const documentId = await ctx.db.insert("documents", {
       projectId: args.projectId,
-      fileName: args.fileName,
+      fileName,
       documentType: args.documentType,
       mimeType: actualContentType,
       fileSize: actualFileSize,
@@ -311,6 +485,7 @@ export const uploadDocument = mutation({
       processingAttempt: 0,
       entityExtractionStatus: "pending",
       totalChunks: undefined,
+      verificationStatus: "unverified",
       uploadedBy: currentUser.authId,
       uploadedAt: now,
       updatedAt: now,
@@ -323,7 +498,7 @@ export const uploadDocument = mutation({
       },
     });
 
-    return { documentId };
+    return { documentId, duplicate: false };
   },
 });
 
@@ -335,7 +510,7 @@ export const getDocument = query({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -355,6 +530,87 @@ export const getDocument = query({
   },
 });
 
+// Consolidated, safe processing status for authorized project users.
+export const getDocumentProcessingStatus = query({
+  args: { documentId: v.id("documents") },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
+      .first();
+
+    if (!document) throw new Error("Document not found");
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const chunks = await ctx.db
+      .query("document_texts")
+      .withIndex("by_document_version", (q: any) =>
+        q
+          .eq("documentId", args.documentId)
+          .eq("documentVersion", document.version)
+          .eq("processingAttempt", document.processingAttempt),
+      )
+      .collect();
+
+    const relationships = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_evidence", (q: any) =>
+        q.eq("evidenceRef", args.documentId),
+      )
+      .collect();
+
+    const failureReason =
+      document.processingStatus === "failed"
+        ? document.processingError?.replace(
+            /(?:Bearer\s+|password=|api[_-]?key=)[^\s,]+/gi,
+            "[REDACTED]",
+          ).slice(0, 1000)
+        : undefined;
+
+    return {
+      documentId: document._id,
+      fileName: document.fileName,
+      projectId: document.projectId,
+      documentType: document.documentType,
+      uploadStatus: document.uploadStatus,
+      processingStatus: document.processingStatus,
+      entityExtractionStatus: document.entityExtractionStatus,
+      processingProgress:
+        document.totalChunks !== undefined && document.totalChunks > 0
+          ? {
+              storedChunks: chunks.length,
+              totalChunks: document.totalChunks,
+            }
+          : { storedChunks: chunks.length, totalChunks: document.totalChunks ?? 0 },
+      evidenceStatus:
+        document.entityExtractionStatus === "completed"
+          ? "generated"
+          : document.entityExtractionStatus === "failed"
+            ? "failed"
+            : "pending",
+      evidenceRelationshipCount: relationships.length,
+      lastProcessingAttempt: document.processingAttempt,
+      failureReason,
+      retryEligible:
+        document.processingStatus === "failed" &&
+        (currentUser.role === "admin" ||
+          currentUser.role === "project_manager" ||
+        currentUser.role === "department_admin"),
+      verificationStatus: document.verificationStatus,
+      updatedAt: document.updatedAt,
+    };
+  },
+});
+
 // Get download URL for a document
 export const getDownloadUrl = query({
   args: { documentId: v.id("documents") },
@@ -363,7 +619,7 @@ export const getDownloadUrl = query({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -379,13 +635,8 @@ export const getDownloadUrl = query({
       throw new Error("Unauthorized: Project access required");
     }
 
-    // Get download URL from Convex storage
-    const downloadUrl = ctx.storage?.getUrl(document.storageId) || "";
-
-    // Increment download count
-    ctx.db.patch(args.documentId, {
-      downloadCount: document.downloadCount + 1,
-    });
+    const downloadUrl = await ctx.storage.getUrl(document.storageId);
+    if (!downloadUrl) throw new Error("Document storage URL is unavailable");
 
     return { downloadUrl, document };
   },
@@ -435,7 +686,7 @@ export const updateDocument = mutation({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -471,7 +722,7 @@ export const deleteDocument = mutation({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -486,18 +737,10 @@ export const deleteDocument = mutation({
       throw new Error("Unauthorized: Project owner access required");
     }
 
-    // Delete from storage - Convex handles storage cleanup when using proper storage IDs
-    try {
-      if (ctx.storage?.delete) {
-        await ctx.storage.delete(document.storageId);
-      }
-    } catch (e) {
-      // Log but continue deletion
-      console.error("Failed to delete from storage:", e);
-    }
+    await ctx.storage.delete(document.storageId);
 
     // Delete document record
-    ctx.db.delete(args.documentId);
+    await ctx.db.delete(args.documentId);
 
     return { success: true };
   },
@@ -516,13 +759,20 @@ export const claimDocumentForProcessing = mutation({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
 
-    // Verify current status is "pending" for safe claim
-    if (document.processingStatus !== "pending") {
+    const now = Date.now();
+    const isPending = document.processingStatus === "pending";
+    const isExpiredClaim =
+      document.processingStatus === "processing" &&
+      ((document.processingLeaseExpiresAt !== undefined &&
+        document.processingLeaseExpiresAt <= now) ||
+        (document.processingLeaseExpiresAt === undefined &&
+          document.updatedAt <= now - 10 * 60 * 1000));
+    if (!isPending && !isExpiredClaim) {
       throw new Error(
         `Document not available for processing (current status: ${document.processingStatus})`,
       );
@@ -537,13 +787,21 @@ export const claimDocumentForProcessing = mutation({
     if (accessLevel === "none") {
       throw new Error("Unauthorized: Project access required");
     }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
 
     // Update status to "processing" and increment processingAttempt - patch is atomic
     const newAttempt = (document.processingAttempt ?? 0) + 1;
     await ctx.db.patch(args.documentId, {
       processingStatus: "processing",
+      processingError: undefined,
       processingAttempt: newAttempt,
-      updatedAt: Date.now(),
+      processingLeaseExpiresAt: now + 5 * 60 * 1000,
+      updatedAt: now,
     });
 
     return { success: true, documentId: args.documentId, processingAttempt: newAttempt };
@@ -561,7 +819,7 @@ export const markDocumentProcessingFailed = mutation({
     const currentUser = await checkUserAuthorized(ctx);
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -580,16 +838,24 @@ export const markDocumentProcessingFailed = mutation({
     if (accessLevel === "none") {
       throw new Error("Unauthorized: Project access required");
     }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
 
-    // Stale worker protection: verify the failure matches the current processing attempt
-    if (document.processingAttempt !== (args as any).processingAttempt) {
+    if (document.processingAttempt !== args.processingAttempt) {
       throw new Error(
-        `Stale worker detected: attempt ${(args as any).processingAttempt} cannot mark document ${args.documentId} as failed (current: ${document.processingAttempt})`,
+        `Stale worker detected: attempt ${args.processingAttempt} cannot mark document ${args.documentId} as failed (current: ${document.processingAttempt})`,
       );
     }
 
     await ctx.db.patch(args.documentId, {
       processingStatus: "failed",
+      processingError: args.errorMessage.slice(0, 1000),
+      processingLeaseExpiresAt: undefined,
+      entityExtractionStatus: "pending",
       updatedAt: Date.now(),
     });
 
@@ -608,7 +874,7 @@ export const setDocumentTotalChunks = mutation({
     const currentUser = await checkUserAuthorized(ctx);
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -626,6 +892,16 @@ export const setDocumentTotalChunks = mutation({
     );
     if (accessLevel === "none") {
       throw new Error("Unauthorized: Project access required");
+    }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
+
+    if (!Number.isInteger(args.totalChunks) || args.totalChunks < 1) {
+      throw new Error("Expected total chunk count must be a positive integer");
     }
 
     await ctx.db.patch(args.documentId, {
@@ -645,8 +921,6 @@ export const setDocumentTotalChunks = mutation({
 // Maximum chunk UTF-8 byte size: 30 KiB = 30,720 bytes (conservative for Telugu/Kannada 3 bytes/char)
 // Target character count: ~10,000 chars (English: ~10 KB, Telugu/Kannada: ~30 KB)
 const MAX_CHUNK_BYTE_SIZE = 30 * 1024; // 30 KiB
-const MAX_CONVEX_DOCUMENT_BYTES = 1024 * 1024; // 1 MiB
-const TARGET_CHUNK_CHARS = 10_000;
 
 function getUtf8ByteLength(str: string): number {
   return Buffer.byteLength(str, "utf8");
@@ -673,7 +947,7 @@ export const markDocumentProcessingCompleted = mutation({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -692,6 +966,12 @@ export const markDocumentProcessingCompleted = mutation({
     if (accessLevel === "none") {
       throw new Error("Unauthorized: Project access required");
     }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
 
     // Stale worker protection: verify processing attempt matches
     if (document.processingAttempt !== args.processingAttempt) {
@@ -700,8 +980,12 @@ export const markDocumentProcessingCompleted = mutation({
       );
     }
 
+    if (document.totalChunks === undefined || document.totalChunks < 1) {
+      throw new Error("Document cannot complete before expected chunks are recorded");
+    }
+
     // Verify all expected chunks are persisted (verify by documentId, version, and processingAttempt)
-    if (document.totalChunks !== undefined && document.totalChunks > 0) {
+    if (document.totalChunks > 0) {
       const actualChunks = await ctx.db
         .query("document_texts")
         .withIndex("by_document_version", (q: any) =>
@@ -739,24 +1023,23 @@ export const markDocumentProcessingCompleted = mutation({
     }
 
     await ctx.db.patch(args.documentId, {
-      processingStatus: "completed",
+      entityExtractionStatus: "processing",
+      processingLeaseExpiresAt: Date.now() + 5 * 60 * 1000,
       updatedAt: Date.now(),
     });
 
-    // Schedule risk candidate generation after successful document processing
-    // Uses ctx.scheduler.runAfter for reliable, retried execution with internalMutation
-    await ctx.scheduler.runAfter(0, internal.riskInternal.generateRiskCandidatesInternalMutation, {
-      projectId: document.projectId,
-      maxCandidates: 10,
-      userAuthId: "system:document-risk-automation",
-    });
-
     // Schedule entity extraction for Knowledge Graph integration
-    await ctx.scheduler.runAfter(1, internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
+    await ctx.scheduler.runAfter(0, internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
       documentId: args.documentId,
+      processingAttempt: args.processingAttempt,
     });
 
-    return { success: true, documentId: args.documentId };
+    return {
+      success: true,
+      documentId: args.documentId,
+      processingStatus: "processing",
+      stage: "entity_extraction",
+    };
   },
 });
 
@@ -769,7 +1052,7 @@ export const retryDocumentProcessing = mutation({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -785,9 +1068,12 @@ export const retryDocumentProcessing = mutation({
       document.projectId,
       currentUser,
     );
-    if (accessLevel !== "owner") {
-      throw new Error("Unauthorized: Project owner access required for retry");
-    }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
 
     // Increment processingAttempt for retry - ensures monotonically increasing IDs
     // This prevents stale workers from earlier attempts from writing to newer attempts
@@ -796,6 +1082,9 @@ export const retryDocumentProcessing = mutation({
     await ctx.db.patch(args.documentId, {
       processingStatus: "pending",
       processingAttempt: newAttempt,
+      processingError: undefined,
+      processingLeaseExpiresAt: undefined,
+      entityExtractionStatus: "pending",
       totalChunks: undefined,
       updatedAt: Date.now(),
     });
@@ -810,6 +1099,12 @@ export const getNextPendingDocument = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
+    if (
+      currentUser.role !== "admin" &&
+      currentUser.role !== "project_manager"
+    ) {
+      throw new Error("Unauthorized: Document worker access required");
+    }
 
     const accessLevel = await checkProjectAccess(
       ctx,
@@ -823,11 +1118,99 @@ export const getNextPendingDocument = query({
     const document = await ctx.db
       .query("documents")
       .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
-      .filter((q: any) => q.eq("processingStatus", "pending"))
+      .filter((q: any) =>
+        q.eq(q.field("processingStatus"), "pending"),
+      )
       .limit(1)
       .first();
 
     return document;
+  },
+});
+
+export const getAbandonedDocuments = query({
+  args: {
+    projectId: v.id("projects"),
+    timeoutMinutes: v.number(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    if (
+      currentUser.role !== "admin" &&
+      currentUser.role !== "project_manager"
+    ) {
+      throw new Error("Unauthorized: Document worker access required");
+    }
+    if (!Number.isFinite(args.timeoutMinutes) || args.timeoutMinutes < 1) {
+      throw new Error("Timeout must be at least one minute");
+    }
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      args.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+
+    const now = Date.now();
+    const staleBefore = now - args.timeoutMinutes * 60 * 1000;
+    const documents = await ctx.db
+      .query("documents")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) =>
+        q.eq(q.field("processingStatus"), "processing"),
+      )
+      .collect();
+
+    return documents.filter((document: any) =>
+      document.processingLeaseExpiresAt !== undefined
+        ? document.processingLeaseExpiresAt <= now
+        : document.updatedAt <= staleBefore,
+    );
+  },
+});
+
+export const renewProcessingLease = mutation({
+  args: {
+    documentId: v.id("documents"),
+    processingAttempt: v.number(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const document = await ctx.db.get(args.documentId);
+    if (!document) throw new Error("Document not found");
+    if (
+      document.processingStatus !== "processing" ||
+      document.processingAttempt !== args.processingAttempt
+    ) {
+      throw new Error(
+        `Stale worker detected: attempt ${args.processingAttempt} cannot renew document ${args.documentId}`,
+      );
+    }
+
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none") {
+      throw new Error("Unauthorized: Project access required");
+    }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
+
+    const leaseExpiresAt = Date.now() + 5 * 60 * 1000;
+    await ctx.db.patch(args.documentId, {
+      processingLeaseExpiresAt: leaseExpiresAt,
+      updatedAt: Date.now(),
+    });
+    return { success: true, leaseExpiresAt };
   },
 });
 
@@ -857,7 +1240,7 @@ export const storeDocumentTextChunk = mutation({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -870,6 +1253,12 @@ export const storeDocumentTextChunk = mutation({
     if (accessLevel === "none") {
       throw new Error("Unauthorized: Project access required");
     }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
 
     if (document.processingStatus !== "processing") {
       throw new Error(
@@ -896,7 +1285,7 @@ export const storeDocumentTextChunk = mutation({
           .eq("documentVersion", document.version)
           .eq("processingAttempt", args.processingAttempt),
       )
-      .filter((q: any) => q.eq("chunkIndex", args.chunkIndex))
+      .filter((q: any) => q.eq(q.field("chunkIndex"), args.chunkIndex))
       .first();
 
     if (existingChunk) {
@@ -939,7 +1328,7 @@ export const getDocumentTextChunks = query({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -982,7 +1371,7 @@ export const getDocumentExtractedText = query({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -1028,7 +1417,7 @@ export const getDocumentTextChunkCount = query({
 
     const document = await ctx.db
       .query("documents")
-      .filter((q: any) => q.eq("_id", args.documentId))
+      .filter((q: any) => q.eq(q.field("_id"), args.documentId))
       .first();
 
     if (!document) throw new Error("Document not found");
@@ -1093,7 +1482,7 @@ export const extractEntitiesHandler = httpAction(async (ctx: any, request: Reque
   // Verify user has project access via the document
   const document = await ctx.db
     .query("documents")
-    .filter((q: any) => q.eq("_id", documentId))
+    .filter((q: any) => q.eq(q.field("_id"), documentId))
     .first();
 
   if (!document) {
@@ -1110,14 +1499,33 @@ export const extractEntitiesHandler = httpAction(async (ctx: any, request: Reque
       headers: { "Content-Type": "application/json" },
     });
   }
-
-  // Extract minConfidence from query params (for future use)
-  const minConfidence = url.searchParams.get("minConfidence");
+  try {
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      user,
+      accessLevel,
+    );
+  } catch (error) {
+    return new Response(
+      JSON.stringify({
+        error: error instanceof Error ? error.message : "Unauthorized",
+      }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    );
+  }
 
   try {
     const result = await ctx.runMutation(internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
       documentId: documentId as any,
     });
+
+    if (!result.success) {
+      return new Response(JSON.stringify(result), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
 
     return new Response(JSON.stringify(result), {
       status: 200,

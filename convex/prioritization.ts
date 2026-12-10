@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
 import { authComponent } from "./auth";
 import {
@@ -20,11 +21,12 @@ type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "analyst" | "planner" | "admin";
+  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;
   createdAt: number;
+  departmentId?: Id<"departments">;
 };
 
 type ProjectPriorityResult = {
@@ -69,6 +71,7 @@ async function checkUserAuthorized(ctx: unknown): Promise<AppUser> {
   const user = await getCurrentAppUser(ctx);
   if (!user) throw new Error("Not authenticated");
   if (user.isBlocked) throw new Error("Account is blocked");
+  if (!user.registrationCompleted) throw new Error("Account not registered");
   return user;
 }
 
@@ -88,6 +91,53 @@ async function checkProjectAccess(
     )
     .first()) as any;
   return membership ? membership.role : "none";
+}
+
+async function requirePrioritizationOfficial(
+  ctx: any,
+  projectId: string,
+  currentUser: AppUser,
+  requireEditor = false,
+): Promise<void> {
+  if (
+    currentUser.role !== "admin" &&
+    currentUser.role !== "department_admin" &&
+    currentUser.role !== "project_manager" &&
+    currentUser.role !== "analyst"
+  ) {
+    throw new Error(
+      "Unauthorized: Official role required for prioritization",
+    );
+  }
+
+  const project = await ctx.db.get(projectId);
+  if (!project) throw new Error("Project not found");
+
+  if (currentUser.role === "admin" || currentUser.role === "analyst") {
+    return;
+  }
+
+  if (currentUser.role === "department_admin") {
+    if (
+      !project.departmentId ||
+      currentUser.departmentId !== project.departmentId
+    ) {
+      throw new Error("Unauthorized: Department scope required");
+    }
+    return;
+  }
+
+  const accessLevel = await checkProjectAccess(
+    ctx,
+    projectId,
+    currentUser,
+  );
+  if (accessLevel === "none") {
+    throw new Error("Unauthorized: Project access required");
+  }
+  if (requireEditor && accessLevel !== "owner" && accessLevel !== "editor") {
+    throw new Error("Unauthorized: Editor or owner access required");
+  }
 }
 
 // Convex-backed implementations that fetch data and call pure helpers
@@ -128,12 +178,40 @@ async function computeRiskIntelligenceConvex(ctx: any, projectId: string): Promi
     .query("risks")
     .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
     .collect();
+
+  // Also get historical analogues linked to this project via RELATED_TO relationships
+  // These provide HISTORICAL_ANALOG evidence but remain unverified
+  const historicalRelationships = await ctx.db
+    .query("graph_relationships")
+    .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
+    .filter((q: any) => q.eq(q.field("relationshipType"), "RELATED_TO"))
+    .filter((q: any) => q.eq(q.field("targetType"), "historical_case"))
+    .collect();
+
+  // Fetch the actual historical evidence for each relationship
+  const historicalAnalogues = await Promise.all(
+    historicalRelationships.map(async (rel: any) => {
+      const historical = await ctx.db.get("historical_evidence", rel.targetId);
+      return {
+        historicalEvidenceId: rel.targetId,
+        // Use available fields from historical_evidence schema
+        infrastructureTypes: historical?.infrastructureTypes || [],
+        relatedCategories: historical?.relatedCategories || [],
+        // Confidence from the relationship itself (stored in graph_relationships)
+        confidence: rel.confidence,
+        // Evidence type from the relationship
+        evidenceType: rel.evidenceType,
+      };
+    })
+  );
+
   return computeRiskIntelligence(
     risks.map((r: any) => ({
       riskLevel: r.riskLevel,
       status: r.status,
       inherentRiskScore: r.inherentRiskScore,
     })),
+    historicalAnalogues,
   );
 }
 
@@ -282,30 +360,51 @@ export const getPrioritizedProjects = query({
   },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
-
-    // Get all projects user has access to
-    const user = currentUser;
-    const ownedProjects = await ctx.db
-      .query("projects")
-      .withIndex("by_owner", (q: any) => q.eq("ownerId", user.authId))
-      .collect();
-
-    const memberships = await ctx.db
-      .query("project_members")
-      .withIndex("user_projects", (q: any) => q.eq("userId", user.authId))
-      .collect();
-
-    const memberProjectIds = memberships.map((m: any) => m.projectId);
-    let memberProjects: any[] = [];
-    if (memberProjectIds.length > 0) {
-      const allProjects = await ctx.db.query("projects").collect();
-      memberProjects = allProjects.filter((p: any) => memberProjectIds.includes(p._id));
+    if (currentUser.role === "citizen") {
+      throw new Error(
+        "Unauthorized: Citizen cannot access prioritization",
+      );
     }
 
-    const projectMap = new Map();
-    for (const p of ownedProjects) projectMap.set(p._id, p);
-    for (const p of memberProjects) projectMap.set(p._id, p);
-    const accessibleProjects = Array.from(projectMap.values());
+    let accessibleProjects: any[] = [];
+    if (currentUser.role === "admin" || currentUser.role === "analyst") {
+      accessibleProjects = await ctx.db.query("projects").collect();
+    } else if (currentUser.role === "department_admin") {
+      if (!currentUser.departmentId) {
+        accessibleProjects = [];
+      } else {
+        accessibleProjects = await ctx.db
+          .query("projects")
+          .withIndex("by_department", (q: any) =>
+            q.eq("departmentId", currentUser.departmentId),
+          )
+          .collect();
+      }
+    } else {
+      const user = currentUser;
+      const ownedProjects = await ctx.db
+        .query("projects")
+        .withIndex("by_owner", (q: any) => q.eq("ownerId", user.authId))
+        .collect();
+      const memberships = await ctx.db
+        .query("project_members")
+        .withIndex("user_projects", (q: any) =>
+          q.eq("userId", user.authId),
+        )
+        .collect();
+      const memberProjectIds = memberships.map((m: any) => m.projectId);
+      let memberProjects: any[] = [];
+      if (memberProjectIds.length > 0) {
+        const allProjects = await ctx.db.query("projects").collect();
+        memberProjects = allProjects.filter((p: any) =>
+          memberProjectIds.includes(p._id),
+        );
+      }
+      const projectMap = new Map();
+      for (const p of ownedProjects) projectMap.set(p._id, p);
+      for (const p of memberProjects) projectMap.set(p._id, p);
+      accessibleProjects = Array.from(projectMap.values());
+    }
 
     // Filter drafts if requested
     const projectsToRank = args.includeDrafts
@@ -345,11 +444,7 @@ export const getProjectPriority = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
-    const accessLevel = await checkProjectAccess(ctx, args.projectId, currentUser);
-
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
+    await requirePrioritizationOfficial(ctx, args.projectId, currentUser);
 
     const computed = await computeProjectPriorityConvex(ctx, args.projectId);
     return {
@@ -371,11 +466,12 @@ export const reviewProjectPriority = mutation({
   },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
-    const accessLevel = await checkProjectAccess(ctx, args.projectId, currentUser);
-
-    if (accessLevel === "none" || accessLevel === "viewer") {
-      throw new Error("Unauthorized: Editor or owner access required to review prioritization");
-    }
+    await requirePrioritizationOfficial(
+      ctx,
+      args.projectId,
+      currentUser,
+      true,
+    );
 
     // Get current system recommendation to preserve
     const computed = await computeProjectPriorityConvex(ctx, args.projectId);
@@ -406,7 +502,30 @@ export const reviewProjectPriority = mutation({
       .order("desc", "reviewedAt")
       .first();
 
-    let reviewId: string;
+    if (existingReview?.reviewStatus === "finalized") {
+      if (args.reviewStatus !== "finalized") {
+        throw new Error(
+          "Cannot change a finalized prioritization review to reviewed",
+        );
+      }
+    }
+
+    const duplicateRequest =
+      existingReview &&
+      existingReview.reviewStatus === args.reviewStatus &&
+      existingReview.overrideScore === args.overrideScore &&
+      existingReview.overrideRecommendation ===
+        args.overrideRecommendation &&
+      existingReview.notes === args.notes;
+    if (duplicateRequest) {
+      return {
+        success: true,
+        duplicate: true,
+        review: existingReview,
+      };
+    }
+
+    let reviewId: Id<"priority_reviews">;
     if (existingReview) {
       // Append to history
       const historyEntry = {
@@ -420,7 +539,7 @@ export const reviewProjectPriority = mutation({
         notes: args.notes,
       };
 
-      reviewId = await ctx.db.patch(existingReview._id, {
+      await ctx.db.patch(existingReview._id, {
         reviewStatus: args.reviewStatus,
         overrideScore: args.overrideScore,
         overrideRecommendation: args.overrideRecommendation,
@@ -428,7 +547,8 @@ export const reviewProjectPriority = mutation({
         reviewedBy: currentUser.authId,
         reviewedAt: now,
         reviewHistory: [...existingReview.reviewHistory, historyEntry],
-      }) as string;
+      });
+      reviewId = existingReview._id;
     } else {
       // Create new review record
       const historyEntry = {
@@ -469,18 +589,14 @@ export const reviewProjectPriority = mutation({
 // Get priority reviews for a project
 export const getProjectPriorityReviews = query({
   args: { projectId: v.id("projects") },
-  handler: async (ctx: any, args) => {
+ handler: async (ctx, args) => {
     const currentUser = await checkUserAuthorized(ctx);
-    const accessLevel = await checkProjectAccess(ctx, args.projectId, currentUser);
-
-    if (accessLevel === "none") {
-      throw new Error("Unauthorized: Project access required");
-    }
+    await requirePrioritizationOfficial(ctx, args.projectId, currentUser);
 
     const reviews = await ctx.db
       .query("priority_reviews")
       .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
-      .order("desc", "reviewedAt")
+      .order("desc")
       .collect();
 
     return { reviews };

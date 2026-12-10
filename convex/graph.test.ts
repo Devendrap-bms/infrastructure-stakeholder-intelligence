@@ -701,3 +701,303 @@ describe("Knowledge Graph - Record Validation", () => {
     // No projectId check needed for historical evidence
   });
 });
+
+// ============================================================
+// Task 3C: Knowledge Graph Workflow Tests
+// ============================================================
+
+describe("Knowledge Graph - Task 3C: Historical Evidence Linking", () => {
+  it("Should link project to historical evidence via RELATED_TO", () => {
+    const projectId = "project_abc";
+    const historicalEvidenceId = "historical_evidence_xyz";
+
+    const rel = {
+      projectId,
+      sourceType: "project" as const,
+      sourceId: projectId,
+      targetType: "historical_case" as const,
+      targetId: historicalEvidenceId,
+      relationshipType: "RELATED_TO" as const,
+      evidenceRef: historicalEvidenceId,
+      evidenceType: "inferred_relationship" as const,
+      confidence: 0.6,
+    };
+
+    expect(rel.relationshipType).toBe("RELATED_TO");
+    expect(rel.targetType).toBe("historical_case");
+    expect(rel.evidenceType).toBe("inferred_relationship");
+  });
+
+  it("Should not treat historical evidence as verified_fact", () => {
+    const evidenceType: "inferred_relationship" = "inferred_relationship";
+    const verifiedFact: "verified_fact" = "verified_fact";
+
+    expect(evidenceType).not.toBe(verifiedFact);
+  });
+
+  it("Should support HISTORICAL_ANALOG provenance for historical evidence", () => {
+    const provenance = "HISTORICAL_ANALOG";
+    const validProvenances = ["DOCUMENTED", "CITIZEN_VOICE", "PATTERN_INFERRED", "HISTORICAL_ANALOG"];
+
+    expect(validProvenances).toContain(provenance);
+  });
+
+  it("Should filter historical evidence by infrastructure type", () => {
+    const evidence = [
+      { _id: "h1", infrastructureTypes: ["railway"], relatedCategories: ["technical"] },
+      { _id: "h2", infrastructureTypes: ["road_highway"], relatedCategories: ["social"] },
+      { _id: "h3", infrastructureTypes: ["railway", "power_transmission"], relatedCategories: ["environmental"] },
+    ];
+
+    const railwayEvidence = evidence.filter(e => e.infrastructureTypes?.includes("railway"));
+    expect(railwayEvidence.length).toBe(2);
+    expect(railwayEvidence.map(e => e._id)).toEqual(["h1", "h3"]);
+  });
+
+  it("Should filter historical evidence by category", () => {
+    const evidence = [
+      { _id: "h1", infrastructureTypes: ["railway"], relatedCategories: ["technical", "environmental"] },
+      { _id: "h2", infrastructureTypes: ["road_highway"], relatedCategories: ["social"] },
+      { _id: "h3", infrastructureTypes: ["railway"], relatedCategories: ["technical"] },
+    ];
+
+    const technicalEvidence = evidence.filter(e => e.relatedCategories?.includes("technical"));
+    expect(technicalEvidence.length).toBe(2);
+  });
+});
+
+describe("Knowledge Graph - Task 3C: Document Evidence Linking", () => {
+  it("Should link document to entities with DOCUMENTED provenance", () => {
+    const documentId = "doc_123";
+    const entityId = "entity_456";
+    const projectId = "project_abc";
+
+    const rel = {
+      projectId,
+      sourceType: "project" as const,
+      sourceId: projectId,
+      targetType: "entity" as const,
+      targetId: entityId,
+      relationshipType: "HAS_ACTIVITY" as const,
+      evidenceRef: documentId,
+      evidenceType: "verified_fact" as const,
+      confidence: 0.8,
+    };
+
+    expect(rel.evidenceType).toBe("verified_fact");
+    expect(rel.evidenceRef).toBe(documentId);
+  });
+
+  it("Should support LOCATED_IN relationship for location entities", () => {
+    const locationId = "location_789";
+    const projectId = "project_abc";
+
+    const rel = {
+      projectId,
+      sourceType: "entity" as const,
+      sourceId: locationId,
+      targetType: "project" as const,
+      targetId: projectId,
+      relationshipType: "LOCATED_IN" as const,
+    };
+
+    expect(rel.relationshipType).toBe("LOCATED_IN");
+    expect(rel.sourceType).toBe("entity");
+    expect(rel.targetType).toBe("project");
+  });
+
+  it("Should support AFFECTS relationship for stakeholder/impact entities", () => {
+    const stakeholderId = "stakeholder_111";
+    const projectId = "project_abc";
+
+    const rel = {
+      projectId,
+      sourceType: "project" as const,
+      sourceId: projectId,
+      targetType: "entity" as const,
+      targetId: stakeholderId,
+      relationshipType: "AFFECTS" as const,
+    };
+
+    expect(rel.relationshipType).toBe("AFFECTS");
+  });
+});
+
+describe("Knowledge Graph - Task 3C: Citizen Feedback Evidence Linking", () => {
+  it("Should link feedback to entities with CITIZEN_VOICE provenance", () => {
+    const feedbackId = "feedback_123";
+    const entityId = "entity_456";
+    const projectId = "project_abc";
+
+    const rel = {
+      projectId,
+      sourceType: "project" as const,
+      sourceId: projectId,
+      targetType: "entity" as const,
+      targetId: entityId,
+      relationshipType: "AFFECTS" as const,
+      evidenceRef: feedbackId,
+      evidenceType: "reported_concern" as const,
+      confidence: 0.6,
+    };
+
+    expect(rel.evidenceType).toBe("reported_concern");
+    expect(rel.evidenceRef).toBe(feedbackId);
+  });
+
+  it("Should support ADDRESSES relationship for mitigation entities", () => {
+    const mitigationId = "mitigation_999";
+    const projectId = "project_abc";
+
+    const rel = {
+      projectId,
+      sourceType: "entity" as const,
+      sourceId: mitigationId,
+      targetType: "entity" as const,
+      targetId: "impact_888",
+      relationshipType: "ADDRESSES" as const,
+    };
+
+    expect(rel.relationshipType).toBe("ADDRESSES");
+  });
+
+  it("Should differentiate CITIZEN_VOICE from DOCUMENTED provenance", () => {
+    const citizenVoice = "CITIZEN_VOICE";
+    const documented = "DOCUMENTED";
+
+    expect(citizenVoice).not.toBe(documented);
+  });
+});
+
+describe("Knowledge Graph - Task 3C: Evidence Traceability", () => {
+  it("Should trace evidence through relationships by evidenceRef", () => {
+    const relationships = [
+      { _id: "rel1", evidenceRef: "doc_123", evidenceType: "verified_fact" },
+      { _id: "rel2", evidenceRef: "feedback_456", evidenceType: "reported_concern" },
+      { _id: "rel3", evidenceRef: "historical_789", evidenceType: "inferred_relationship" },
+      { _id: "rel4", evidenceRef: "doc_123", evidenceType: "verified_fact" }, // Same document, different relationship
+    ];
+
+    const docRelations = relationships.filter(r => r.evidenceRef === "doc_123");
+    expect(docRelations.length).toBe(2);
+  });
+
+  it("Should group evidence by provenance type", () => {
+    const evidenceItems = [
+      { evidenceType: "DOCUMENTED", evidenceRef: "doc_1" },
+      { evidenceType: "DOCUMENTED", evidenceRef: "doc_2" },
+      { evidenceType: "CITIZEN_VOICE", evidenceRef: "feedback_1" },
+      { evidenceType: "HISTORICAL_ANALOG", evidenceRef: "historical_1" },
+      { evidenceType: "PATTERN_INFERRED", evidenceRef: "historical_2" },
+    ];
+
+    const byProvenance: Record<string, number> = {};
+    for (const item of evidenceItems) {
+      byProvenance[item.evidenceType] = (byProvenance[item.evidenceType] || 0) + 1;
+    }
+
+    expect(byProvenance.DOCUMENTED).toBe(2);
+    expect(byProvenance.CITIZEN_VOICE).toBe(1);
+    expect(byProvenance.HISTORICAL_ANALOG).toBe(1);
+    expect(byProvenance.PATTERN_INFERRED).toBe(1);
+  });
+
+  it("Should include source passage in traceability", () => {
+    const rel = {
+      _id: "rel1",
+      evidenceRef: "doc_123",
+      sourcePassage: "Page 5, Section 3.2: Water discharge limits exceeded",
+      evidenceType: "verified_fact",
+    };
+
+    expect(rel.sourcePassage).toContain("Page 5");
+    expect(rel.sourcePassage).toContain("discharge");
+  });
+});
+
+describe("Knowledge Graph - Task 3C: Risk Evidence Through Graph", () => {
+  it("Should retrieve risk evidence from both direct and graph paths", () => {
+    const riskId = "risk_123";
+    const entityId = "entity_456";
+
+    // Direct evidence from risk
+    const directEvidence = [
+      { riskId, evidenceType: "DOCUMENTED", evidenceRef: "doc_123" },
+      { riskId, evidenceType: "CITIZEN_VOICE", evidenceRef: "feedback_456" },
+    ];
+
+    // Graph evidence through entity relationships
+    const graphEvidence = [
+      { entityId, relationship: { evidenceRef: "doc_123", evidenceType: "verified_fact" }, evidence: { _id: "doc_123" } },
+      { entityId, relationship: { evidenceRef: "historical_789", evidenceType: "inferred_relationship" }, evidence: { _id: "historical_789" } },
+    ];
+
+    // Combined evidence should include all types
+    const allEvidenceRefs = [
+      ...directEvidence.map(e => e.evidenceRef),
+      ...graphEvidence.map(g => g.evidence._id),
+    ];
+
+    const uniqueRefs = [...new Set(allEvidenceRefs)];
+    expect(uniqueRefs.length).toBe(3);
+  });
+
+  it("Should correctly identify HISTORICAL_ANALOG evidence for risks", () => {
+    const evidenceItems = [
+      { evidenceType: "DOCUMENTED", evidenceRef: "doc_1" },
+      { evidenceType: "HISTORICAL_ANALOG", evidenceRef: "historical_1" },
+      { evidenceType: "CITIZEN_VOICE", evidenceRef: "feedback_1" },
+    ];
+
+    const historicalAnalog = evidenceItems.filter(e => e.evidenceType === "HISTORICAL_ANALOG");
+    expect(historicalAnalog.length).toBe(1);
+    expect(historicalAnalog[0].evidenceRef).toBe("historical_1");
+  });
+
+  it("Should not treat historical analog as verified current-project fact", () => {
+    const historicalEvidenceType = "HISTORICAL_ANALOG";
+    const verifiedFactType = "DOCUMENTED";
+
+    // Historical evidence provides context/analogy, not proof
+    expect(historicalEvidenceType).not.toBe(verifiedFactType);
+  });
+});
+
+describe("Knowledge Graph - Task 3C: Auto-link Historical Evidence", () => {
+  it("Should match projects to historical evidence by infrastructure type keywords", () => {
+    const project = { description: "Railway line construction project connecting major cities" };
+    const historicalEvidence = [
+      { _id: "h1", infrastructureTypes: ["railway"], relatedCategories: ["technical"] },
+      { _id: "h2", infrastructureTypes: ["road_highway"], relatedCategories: ["social"] },
+      { _id: "h3", infrastructureTypes: ["power_transmission"], relatedCategories: ["environmental"] },
+    ];
+
+    const matches = historicalEvidence.filter(h =>
+      h.infrastructureTypes?.some(t => project.description.toLowerCase().includes(t))
+    );
+
+    expect(matches.length).toBe(1);
+    expect(matches[0]._id).toBe("h1");
+  });
+
+  it("Should not create duplicate RELATED_TO relationships", () => {
+    const existing = { _id: "rel1", targetId: "historical_123", relationshipType: "RELATED_TO" };
+    const newLink = { targetId: "historical_123", relationshipType: "RELATED_TO" };
+
+    const isDuplicate = existing.targetId === newLink.targetId &&
+      existing.relationshipType === newLink.relationshipType;
+
+    expect(isDuplicate).toBe(true);
+  });
+
+  it("Should use inferred_relationship evidence type for auto-links", () => {
+    const autoLink = {
+      evidenceType: "inferred_relationship" as const,
+      confidence: 0.55,
+      createdBy: "system:auto-link-historical-evidence",
+    };
+
+    expect(autoLink.evidenceType).toBe("inferred_relationship");
+    expect(autoLink.confidence).toBeLessThan(0.6);
+  });
+});

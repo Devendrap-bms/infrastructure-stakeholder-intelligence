@@ -264,3 +264,35 @@ Dev 1 (Backend)                Dev 2 (ML)                   Dev 3 (Frontend/Luck
 **Next Step:** Prompt 9 (Documentation & Handoff) - Resolve Naamapadam license discrepancy with Coordinator, then determine transliteration strategy via DECISION_LOG.md #009.
 
 **Note:** Keyword classifier is NOT a trained ML model. It is pattern-based regex matching. `ModelStatus.CLASSIFICATION_MODEL = False` correctly indicates no model weights are loaded.
+
+## 2026-12-10 — Final backend hardening update
+
+- Citizen feedback `submittedBy` provenance is now derived from authenticated identity, not caller input.
+- Citizen-owned status/history queries were added and return citizen-safe fields only.
+- Public and authenticated feedback submissions support optional submission idempotency keys.
+- Convex-to-ML detect/classify/extract calls use bounded transient retry behavior.
+- Department administrators are now authorized for scoped project creation/publication/unpublication.
+- Mitigation and prioritization lifecycle protections are persisted and test-verified.
+- Live ML, live storage worker, live historical ingestion, and live scheduler acceptance remain external blockers.
+
+## 2026-12-10 — Local FastAPI boundary verification
+
+- Local health, authentication, detection, classification, and extraction boundaries were exercised on `127.0.0.1` only.
+- No trained mBERT/XLM-R weights are loaded; keyword fallback remains explicitly identified.
+- Representative Romanized Telugu and Kannada detection was verified heuristically over HTTP.
+- Native Unicode detection is covered; official accuracy requires labeled evaluation data.
+- Live hosting, Convex write-back, worker storage, PAIMANA, and deployed scheduler verification remain external.
+
+## Final frontend-readiness decision
+
+**READY WITH DOCUMENTED LIMITATIONS**
+
+The frontend can begin against stable local contracts and explicit keyword-only fallback behavior. Live hosted ML/write-back, live storage worker, live PAIMANA, live scheduler, and deployed end-to-end acceptance remain blockers.
+
+## Research feature completion
+
+- Human-review and verified-dataset export workflow implemented locally.
+- Stakeholder analysis query implemented from persisted graph/evidence records.
+- Mitigation measurement framework implemented without fabricated effectiveness calculations.
+- Synthetic prioritization calibration scenarios and structured research test catalogue added.
+- Trained-model, licensed-data, live-ingestion, and domain-calibration blockers remain explicit.
