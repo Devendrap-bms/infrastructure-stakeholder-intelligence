@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { useEffect } from "react";
 
 function formatDate(timestamp: number | undefined): string {
   if (!timestamp) return "Unknown";
@@ -32,10 +33,10 @@ function StatCard({ title, value, icon }: { title: string; value: number; icon: 
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <div className="text-foreground">{icon}</div>
+        <div className="text-primary">{icon}</div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-2xl font-bold text-card-foreground">{value}</div>
       </CardContent>
     </Card>
   );
@@ -44,8 +45,36 @@ function StatCard({ title, value, icon }: { title: string; value: number; icon: 
 export default function FeedbackPage() {
   const router = useRouter();
 
+  // Get current user role
+  const currentUser = useQuery(api.auth.getUserWithRole, {});
+  const role = currentUser?.role as string | undefined;
+  const isCitizen = role === "citizen";
+
+  // Redirect citizens to my-feedback
+  useEffect(() => {
+    if (isCitizen) {
+      router.push("/my-feedback");
+    }
+  }, [isCitizen, router]);
+
+  // Show loading for citizens while redirecting (or for other roles while loading)
+  if (!currentUser || isCitizen) {
+    return (
+      <div className="space-y-6">
+        <div className="flex justify-between items-center">
+          <h1 className="text-2xl font-bold">Feedback</h1>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {[...Array(6)].map((_, i) => (
+            <Skeleton key={i} className="h-48 w-full" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   // Get user's projects
-  const projects = useQuery(api.projects.listProjects);
+  const projects = useQuery(api.projects.listProjects, {});
 
   if (!projects) {
     return (
@@ -105,22 +134,22 @@ export default function FeedbackPage() {
         <StatCard
           title="Total Feedback"
           value={allFeedback.length}
-          icon={<MessageSquare className="h-4 w-4" />}
+          icon={<MessageSquare className="h-4 w-4 text-primary" />}
         />
         <StatCard
           title="Pending Classification"
           value={feedbackCounts.pending}
-          icon={<AlertTriangle className="h-4 w-4 text-yellow-600" />}
+          icon={<AlertTriangle className="h-4 w-4 text-chart-3" />}
         />
         <StatCard
           title="Classified"
           value={feedbackCounts.completed}
-          icon={<CheckCircle className="h-4 w-4 text-green-600" />}
+          icon={<CheckCircle className="h-4 w-4 text-chart-2" />}
         />
         <StatCard
           title="Flagged"
           value={feedbackCounts.flagged}
-          icon={<XCircle className="h-4 w-4 text-red-600" />}
+          icon={<XCircle className="h-4 w-4 text-destructive" />}
         />
       </div>
 
@@ -161,8 +190,8 @@ export default function FeedbackPage() {
                       variant={fb.classificationStatus === "completed" ? "default" : "outline"}
                       className={
                         fb.classificationStatus === "completed"
-                          ? "bg-green-100 text-green-800"
-                          : "bg-yellow-100 text-yellow-800"
+                          ? "bg-chart-2/20 text-chart-2"
+                          : "bg-chart-3/20 text-chart-3"
                       }
                     >
                       {fb.classificationStatus || "pending"}
@@ -170,19 +199,19 @@ export default function FeedbackPage() {
                   </td>
                   <td>
                     {fb.humanReviewStatus === "reviewed" && (
-                      <Badge className="bg-green-100 text-green-800">
+                      <Badge className="bg-chart-2/20 text-chart-2">
                         <CheckCircle className="h-3 w-3 mr-1" />
                         Reviewed
                       </Badge>
                     )}
                     {fb.humanReviewStatus === "flagged" && (
-                      <Badge className="bg-red-100 text-red-800">
+                      <Badge className="bg-destructive/20 text-destructive">
                         <XCircle className="h-3 w-3 mr-1" />
                         Flagged
                       </Badge>
                     )}
                     {fb.humanReviewStatus === "pending" && (
-                      <Badge variant="outline" className="bg-yellow-100 text-yellow-800">
+                      <Badge variant="outline" className="bg-chart-3/20 text-chart-3">
                         Pending
                       </Badge>
                     )}

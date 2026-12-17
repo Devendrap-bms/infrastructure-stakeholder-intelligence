@@ -17,7 +17,11 @@ const applicationRoles = [
 async function seedProject(
   t: ReturnType<typeof convexTest>,
   role: (typeof applicationRoles)[number],
-  publicationStatus: "draft" | "published" | "unpublished" = "draft",
+  publicationStatus:
+    | "draft"
+    | "planned"
+    | "published"
+    | "unpublished" = "draft",
   ownerId = "another-user",
 ) {
   const authId = `auth-${role}`;
@@ -45,6 +49,9 @@ async function seedProject(
     const projectId = await ctx.db.insert("projects", {
       name: "Lifecycle Project",
       description: "Lifecycle test project",
+      category: "Roads",
+      state: "Karnataka",
+      district: "Bengaluru Urban",
       location: { lat: 1, lng: 1, address: "Test location" },
       startDate: 1,
       expectedEndDate: null,

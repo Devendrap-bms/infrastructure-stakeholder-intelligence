@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useQuery } from "convex/react";
 import { useMutation } from "convex/react";
 import { api } from "@/lib/convex-client";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,45 @@ import { ArrowLeft, Save } from "lucide-react";
 
 export default function CreateProjectPage() {
   const router = useRouter();
+
+  // Get current user role
+  const currentUser = useQuery(api.auth.getUserWithRole, {});
+  const role = currentUser?.role as string | undefined;
+  const isCitizen = role === "citizen";
+  const isAuthorized = role === "admin" || role === "project_manager";
+
+  // Redirect unauthorized users
+  useEffect(() => {
+    if (!currentUser) return;
+    if (isCitizen) {
+      router.push("/dashboard");
+    } else if (!isAuthorized) {
+      router.push("/dashboard");
+    }
+  }, [isCitizen, isAuthorized, currentUser, router]);
+
+  // Show loading for unauthorized users
+  if (!currentUser || isCitizen || !isAuthorized) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-4">
+          <Button variant="ghost" size="sm" onClick={() => router.back()}>
+            <ArrowLeft className="h-4 w-4" />
+            Back
+          </Button>
+          <h1 className="text-2xl font-bold">Create Project</h1>
+        </div>
+        <Card>
+          <CardContent className="p-6">
+            <p className="text-center text-muted-foreground">
+              Loading...
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   const createProject = useMutation(api.projects.createProject);
 
   const [name, setName] = useState("");

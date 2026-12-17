@@ -49,10 +49,10 @@ function formatDate(timestamp: number | undefined): string {
 
 function ProcessingStatusBadge({ status, attempt }: { status: string; attempt?: number }) {
   const statusConfig: Record<string, { color: string; label: string; icon: React.ReactNode }> = {
-    pending: { color: "bg-yellow-100 text-yellow-800", label: "Pending", icon: <AlertTriangle className="h-3 w-3" /> },
-    processing: { color: "bg-blue-100 text-blue-800", label: "Processing", icon: <RefreshCw className="h-3 w-3 animate-spin" /> },
-    completed: { color: "bg-green-100 text-green-800", label: "Completed", icon: <CheckCircle className="h-3 w-3" /> },
-    failed: { color: "bg-red-100 text-red-800", label: "Failed", icon: <XCircle className="h-3 w-3" /> },
+    pending: { color: "bg-chart-3/20 text-chart-3", label: "Pending", icon: <AlertTriangle className="h-3 w-3" /> },
+    processing: { color: "bg-chart-1/20 text-chart-1", label: "Processing", icon: <RefreshCw className="h-3 w-3 animate-spin" /> },
+    completed: { color: "bg-chart-2/20 text-chart-2", label: "Completed", icon: <CheckCircle className="h-3 w-3" /> },
+    failed: { color: "bg-destructive/20 text-destructive", label: "Failed", icon: <XCircle className="h-3 w-3" /> },
   };
 
   const config = statusConfig[status] || statusConfig["pending"];
@@ -110,10 +110,10 @@ export default function DocumentDetailPage() {
   }
 
   const statusStyles: Record<string, string> = {
-    completed: "bg-green-100 text-green-800",
-    failed: "bg-red-100 text-red-800",
-    pending: "bg-yellow-100 text-yellow-800",
-    processing: "bg-blue-100 text-blue-800",
+    completed: "bg-chart-2/20 text-chart-2",
+    failed: "bg-destructive/20 text-destructive",
+    pending: "bg-chart-3/20 text-chart-3",
+    processing: "bg-chart-1/20 text-chart-1",
   };
 
   return (
@@ -190,12 +190,12 @@ export default function DocumentDetailPage() {
                   <div>
                     <span className="text-muted-foreground">Verification Status: </span>
                     {document.verificationStatus === "verified" ? (
-                      <Badge className="bg-green-100 text-green-800">
+                      <Badge className="bg-chart-2/20 text-chart-2">
                         <ShieldCheck className="h-3 w-3 mr-1" />
                         Verified
                       </Badge>
                     ) : (
-                      <Badge variant="outline">
+                      <Badge variant="outline" className="bg-muted text-muted-foreground">
                         {document.verificationStatus === "unverified" ? "Unverified" : "Pending"}
                       </Badge>
                     )}

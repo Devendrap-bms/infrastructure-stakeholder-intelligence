@@ -1,5 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import {
+  citizenCategoryValidator,
+  documentVisibilityValidator,
+  languageValidator,
+  projectDetailFields,
+} from "./project_fields";
 
 export default defineSchema({
   // App-level user profiles with role-based access control
@@ -21,6 +27,23 @@ export default defineSchema({
     createdAt: v.number(),
     // Department association for department_admin role
     departmentId: v.optional(v.id("departments")),
+    // Profile fields collected during profile completion (all optional for old records)
+    phone: v.optional(v.string()),
+    preferredLanguage: v.optional(languageValidator),
+    state: v.optional(v.string()),
+    district: v.optional(v.string()),
+    city: v.optional(v.string()),
+    designation: v.optional(v.string()),
+    profileCompletedAt: v.optional(v.number()),
+    // Official access a citizen has asked for. It grants nothing until an admin approves it.
+    requestedRole: v.optional(
+      v.union(
+        v.literal("project_manager"),
+        v.literal("department_admin"),
+        v.literal("analyst"),
+      ),
+    ),
+    requestedRoleAt: v.optional(v.number()),
   })
     .index("email", ["email"])
     .index("authId", ["authId"])
@@ -69,12 +92,15 @@ export default defineSchema({
     ),
     publicationStatus: v.union(
       v.literal("draft"),
+      v.literal("planned"),
       v.literal("published"),
       v.literal("unpublished"),
     ),
     createdAt: v.number(),
     updatedAt: v.number(),
     ownerId: v.string(),
+    publishedAt: v.optional(v.number()),
+    ...projectDetailFields,
     // Department association for department-level scoping
     departmentId: v.optional(v.id("departments")),
   })
@@ -166,6 +192,8 @@ export default defineSchema({
     verifiedAt: v.optional(v.number()),
     verificationNotes: v.optional(v.string()),
     uploadedBy: v.string(),
+    // Missing value is treated as "internal" so old documents stay private
+    visibility: v.optional(documentVisibilityValidator),
     uploadedAt: v.number(),
     updatedAt: v.number(),
     downloadCount: v.number(),
@@ -206,6 +234,12 @@ export default defineSchema({
   detectedScript: v.optional(v.string()),
     source: v.union(v.literal("web"), v.literal("mobile"), v.literal("api")),
     submittedBy: v.optional(v.string()),
+    // Category chosen by the citizen (separate from the classifier category)
+    citizenCategory: v.optional(citizenCategoryValidator),
+    // Set by officials when a concern has been dealt with
+    resolutionStatus: v.optional(
+      v.union(v.literal("addressed"), v.literal("closed")),
+    ),
     submittedAt: v.number(),
     processingStatus: v.union(
       v.literal("pending"),
@@ -975,4 +1009,60 @@ export default defineSchema({
     .index("by_reviewer", ["reviewedBy"])
     .index("by_status", ["reviewStatus"])
     .index("by_reviewed_at", ["reviewedAt"]),
+
+  notifications: defineTable({
+    userAuthId: v.string(),
+    type: v.string(),
+    title: v.string(),
+    body: v.string(),
+    link: v.optional(v.string()),
+    read: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userAuthId", "createdAt"])
+    .index("by_user_unread", ["userAuthId", "read"]),
+
+  audit_logs: defineTable({
+    actorAuthId: v.string(),
+    actorRole: v.string(),
+    action: v.string(),
+    entityType: v.string(),
+    entityId: v.string(),
+    summary: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_createdAt", ["createdAt"])
+    .index("by_entity", ["entityType", "entityId"]),
+
+  qa_history: defineTable({
+    userAuthId: v.string(),
+    projectId: v.id("projects"),
+    question: v.string(),
+    language: languageValidator,
+    // Answer segments exactly as returned by the retrieval engine
+    answer: v.any(),
+    insufficientEvidence: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userAuthId", "createdAt"])
+    .index("by_user_project", ["userAuthId", "projectId", "createdAt"]),
+
+  // Password reset requests that an administrator hands over out-of-band.
+  // No email provider is configured, so the reset token is never emailed.
+  password_reset_requests: defineTable({
+    userAuthId: v.string(),
+    email: v.string(),
+    token: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("delivered"),
+      v.literal("expired"),
+    ),
+    requestedAt: v.number(),
+    expiresAt: v.number(),
+    deliveredBy: v.optional(v.string()),
+    deliveredAt: v.optional(v.number()),
+  })
+    .index("by_status", ["status", "requestedAt"])
+    .index("by_user", ["userAuthId"]),
 });

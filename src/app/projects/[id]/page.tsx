@@ -88,10 +88,10 @@ function formatFileSize(bytes: number | undefined): string {
 
 function ProjectHeader({ project }: { project: any }) {
   const statusStyles: Record<string, string> = {
-    planning: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
-    active: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
-    completed: "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200",
-    cancelled: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
+    planning: "bg-chart-1/20 text-chart-1",
+    active: "bg-chart-2/20 text-chart-2",
+    completed: "bg-secondary/20 text-secondary",
+    cancelled: "bg-destructive/20 text-destructive",
   };
 
   return (
@@ -144,32 +144,32 @@ function ProjectStats({ project, documents, feedback }: { project: any; document
       <StatCard
         title="Documents"
         value={documents?.length || 0}
-        icon={<FileText className="h-6 w-6 text-blue-600" />}
+        icon={<FileText className="h-6 w-6 text-chart-1" />}
       />
       <StatCard
         title="Verified"
         value={verifiedCount}
-        icon={<CheckCircle className="h-6 w-6 text-green-600" />}
+        icon={<CheckCircle className="h-6 w-6 text-chart-2" />}
       />
       <StatCard
         title="Processing"
         value={processingCount}
-        icon={<RefreshCw className="h-6 w-6 text-blue-600" />}
+        icon={<RefreshCw className="h-6 w-6 text-chart-3" />}
       />
       <StatCard
         title="Failed"
         value={failedCount}
-        icon={<XCircle className="h-6 w-6 text-red-600" />}
+        icon={<XCircle className="h-6 w-6 text-destructive" />}
       />
       <StatCard
         title="Feedback"
         value={feedback?.length || 0}
-        icon={<MessageSquare className="h-6 w-6 text-purple-600" />}
+        icon={<MessageSquare className="h-6 w-6 text-chart-4" />}
       />
       <StatCard
         title="Members"
         value={project._memberCount || 1}
-        icon={<Users className="h-6 w-6 text-green-600" />}
+        icon={<Users className="h-6 w-6 text-chart-5" />}
       />
     </div>
   );
@@ -186,10 +186,10 @@ function StatCard({ title, value, icon }: StatCardProps) {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <div className="text-foreground">{icon}</div>
+        <div className="text-primary">{icon}</div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-2xl font-bold text-card-foreground">{value}</div>
       </CardContent>
     </Card>
   );
@@ -411,10 +411,10 @@ function UploadDocumentDialog({ projectId, open, onOpenChange }: { projectId: st
 
 function ProcessingStatusBadge({ status, attempt }: { status: string; attempt?: number }) {
   const statusConfig: Record<string, { color: string; label: string; icon: React.ReactNode }> = {
-    pending: { color: "bg-yellow-100 text-yellow-800", label: "Pending", icon: <AlertTriangle className="h-3 w-3" /> },
-    processing: { color: "bg-blue-100 text-blue-800", label: "Processing", icon: <RefreshCw className="h-3 w-3 animate-spin" /> },
-    completed: { color: "bg-green-100 text-green-800", label: "Completed", icon: <CheckCircle className="h-3 w-3" /> },
-    failed: { color: "bg-red-100 text-red-800", label: "Failed", icon: <XCircle className="h-3 w-3" /> },
+    pending: { color: "bg-chart-3/20 text-chart-3", label: "Pending", icon: <AlertTriangle className="h-3 w-3" /> },
+    processing: { color: "bg-chart-1/20 text-chart-1", label: "Processing", icon: <RefreshCw className="h-3 w-3 animate-spin" /> },
+    completed: { color: "bg-chart-2/20 text-chart-2", label: "Completed", icon: <CheckCircle className="h-3 w-3" /> },
+    failed: { color: "bg-destructive/20 text-destructive", label: "Failed", icon: <XCircle className="h-3 w-3" /> },
   };
 
   const config = statusConfig[status] || statusConfig["pending"];
@@ -526,12 +526,12 @@ function DocumentsTab({ documents, projectId }: { documents: any[]; projectId: s
                 </td>
                 <td>
                   {doc.verificationStatus === "verified" ? (
-                    <Badge className="bg-green-100 text-green-800 flex items-center gap-1">
+                    <Badge className="bg-chart-2/20 text-chart-2 flex items-center gap-1">
                       <CheckCircle className="h-3 w-3" />
                       Verified
                     </Badge>
                   ) : (
-                    <Badge variant="outline" className="bg-gray-100 text-gray-600">
+                    <Badge variant="outline" className="bg-muted text-muted-foreground">
                       {doc.verificationStatus === "unverified" ? "Unverified" : "Pending"}
                     </Badge>
                   )}
@@ -562,12 +562,12 @@ function DocumentsTab({ documents, projectId }: { documents: any[]; projectId: s
       </div>
 
       {failedDocs.length > 0 && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <h4 className="font-medium text-red-800 mb-2">Failed Processing</h4>
-          <p className="text-sm text-red-700">
+        <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-4">
+          <h4 className="font-medium text-destructive mb-2">Failed Processing</h4>
+          <p className="text-sm text-muted-foreground">
             The following documents failed processing and may need attention:
           </p>
-          <ul className="text-sm text-red-700 mt-2">
+          <ul className="text-sm text-muted-foreground mt-2">
             {failedDocs.map((doc) => (
               <li key={doc._id}>{doc.fileName}</li>
             ))}
@@ -576,9 +576,9 @@ function DocumentsTab({ documents, projectId }: { documents: any[]; projectId: s
       )}
 
       {processingDocs.length > 0 && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-          <h4 className="font-medium text-blue-800 mb-2">Processing</h4>
-          <p className="text-sm text-blue-700">
+        <div className="bg-chart-1/10 border border-chart-1/30 rounded-lg p-4">
+          <h4 className="font-medium text-chart-1 mb-2">Processing</h4>
+          <p className="text-sm text-muted-foreground">
             {processingDocs.length} document(s) are currently being processed:
           </p>
         </div>
@@ -625,8 +625,8 @@ function FeedbackTab({ feedback }: { feedback: any[] }) {
                     variant={fb.classificationStatus === "completed" ? "default" : "outline"}
                     className={
                       fb.classificationStatus === "completed"
-                        ? "bg-green-100 text-green-800"
-                        : "bg-yellow-100 text-yellow-800"
+                        ? "bg-chart-2/20 text-chart-2"
+                        : "bg-chart-3/20 text-chart-3"
                     }
                   >
                     {fb.classificationStatus || "pending"}
@@ -666,9 +666,9 @@ function ConcernsTab({ concerns }: { concerns: any[] }) {
   }
 
   const priorityStyles: Record<string, string> = {
-    high: "bg-red-100 text-red-800",
-    medium: "bg-yellow-100 text-yellow-800",
-    low: "bg-green-100 text-green-800",
+    high: "bg-destructive/20 text-destructive",
+    medium: "bg-chart-3/20 text-chart-3",
+    low: "bg-chart-2/20 text-chart-2",
   };
 
   return (

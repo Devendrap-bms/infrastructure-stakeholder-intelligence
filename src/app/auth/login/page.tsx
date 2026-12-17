@@ -1,97 +1,139 @@
 "use client";
+
+import { useConvexAuth } from "convex/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { useAuthClient } from "@/hooks/use-auth-client";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { AuthLayout } from "@/components/app/auth-layout";
+import { describedBy, Field } from "@/components/app/field";
+import { Notice } from "@/components/app/page-states";
+import { PasswordInput } from "@/components/app/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { useAuthClient } from "@/hooks/use-auth-client";
+import { safeNextPath } from "@/lib/domain";
 
-export default function LoginPage() {
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function LoginForm() {
   const router = useRouter();
-  const { signIn, isAuthenticated } = useAuthClient();
+  const params = useSearchParams();
+  const { signIn } = useAuthClient();
+  const { isLoading, isAuthenticated } = useConvexAuth();
+  const next = safeNextPath(params.get("next"));
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [errors, setErrors] = useState<{ email?: string; password?: string }>(
+    {},
+  );
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      router.push("/dashboard");
-    }
-  }, [isAuthenticated, router]);
+    if (!isLoading && isAuthenticated) router.replace(next ?? "/dashboard");
+  }, [isLoading, isAuthenticated, next, router]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setIsLoading(true);
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (submitting) return;
+    const nextErrors: typeof errors = {};
+    if (!EMAIL_PATTERN.test(email.trim()))
+      nextErrors.email = "Enter a valid email address.";
+    if (!password) nextErrors.password = "Enter your password.";
+    setErrors(nextErrors);
+    setFormError(null);
+    if (Object.keys(nextErrors).length > 0) return;
 
+    setSubmitting(true);
     try {
-      await signIn(email, password, false);
-      router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.message || "Login failed");
-    } finally {
-      setIsLoading(false);
+      await signIn(email.trim(), password, false);
+      router.replace(next ?? "/dashboard");
+    } catch {
+      setFormError(
+        "The email or password is not correct. Check them and try again.",
+      );
+      setSubmitting(false);
     }
-  };
-
-  if (isAuthenticated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <Card className="w-full max-w-md">
-          <CardContent className="p-6">
-            <p className="text-center text-muted-foreground">Redirecting...</p>
-          </CardContent>
-        </Card>
-      </div>
-    );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Login</CardTitle>
-          <CardDescription>Enter your credentials to access your account</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="name@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-            <Button type="submit" className="w-full" disabled={isLoading}>
-              {isLoading ? "Signing in..." : "Sign In"}
-            </Button>
-          </form>
-        </CardContent>
-        <CardFooter className="flex justify-center">
-          <p className="text-sm text-muted-foreground">
-            Don't have an account? <Link href="/auth/signup" className="underline-offset-4 hover:underline">Sign up</Link>
-          </p>
-        </CardFooter>
-      </Card>
-    </div>
+    <AuthLayout
+      title="Log in"
+      description="Use the email and password you registered with."
+      footer={
+        <p>
+          New here?{" "}
+          <Link
+            href="/auth/signup"
+            className="font-medium text-primary hover:underline"
+          >
+            Create a citizen account
+          </Link>
+        </p>
+      }
+    >
+      {params.get("registered") === "1" ? (
+        <Notice title="Account created">
+          Log in to finish setting up your profile.
+        </Notice>
+      ) : null}
+      {params.get("reset") === "1" ? (
+        <Notice title="Password changed">Log in with your new password.</Notice>
+      ) : null}
+      {params.get("reason") === "expired" ? (
+        <Notice tone="warning" title="Your session has expired">
+          For your security you have been signed out. Log in again to continue.
+        </Notice>
+      ) : null}
+
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+        {formError ? (
+          <Notice tone="warning" title="Could not log in">
+            {formError}
+          </Notice>
+        ) : null}
+        <Field id="email" label="Email" error={errors.email} required>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={!!errors.email}
+            aria-describedby={describedBy("email", errors.email)}
+          />
+        </Field>
+        <Field id="password" label="Password" error={errors.password} required>
+          <PasswordInput
+            id="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={!!errors.password}
+            aria-describedby={describedBy("password", errors.password)}
+          />
+        </Field>
+        <div className="flex justify-end">
+          <Link
+            href="/auth/forgot-password"
+            className="text-sm text-primary hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </div>
+        <Button type="submit" size="lg" disabled={submitting}>
+          {submitting ? "Logging in…" : "Log in"}
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
   );
 }

@@ -1,14 +1,15 @@
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import {
-  mutation,
-  query,
   internalAction,
   internalMutation,
   internalQuery,
+  mutation,
+  query,
 } from "./_generated/server";
+import { citizenAlias } from "./access";
 import { authComponent } from "./auth";
-import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import { buildUnifiedDedupKey } from "./riskInternal";
 
 // Get current application user from Better Auth
@@ -273,9 +274,34 @@ export const getFeedback = query({
       throw new Error("Unauthorized: Project access required");
     }
 
-    return feedback;
+    return officialFeedbackView(feedback);
   },
 });
+
+// Officials never receive the real submitter id. They see a per-project pseudonym.
+function officialFeedbackView(feedback: any) {
+  const { submittedBy, ...rest } = feedback;
+  return {
+    ...rest,
+    citizenAlias: citizenAlias(feedback.projectId, submittedBy),
+  };
+}
+
+// Six-step status shown to citizens, derived from internal processing state.
+// This never reveals a classifier result or an official decision.
+function citizenFacingStatus(feedback: any): string {
+  if (feedback.resolutionStatus === "closed") return "closed";
+  if (feedback.resolutionStatus === "addressed") return "addressed";
+  if (feedback.humanReviewStatus === "reviewed") return "reviewed";
+  if (
+    feedback.humanReviewStatus === "flagged" ||
+    feedback.processingStatus === "processing"
+  ) {
+    return "under_review";
+  }
+  if (feedback.classificationStatus === "completed") return "classified";
+  return "submitted";
+}
 
 function publicCitizenFeedbackStatus(feedback: any) {
   return {
@@ -291,6 +317,9 @@ function publicCitizenFeedbackStatus(feedback: any) {
     classificationStatus: feedback.classificationStatus,
     entitiesStatus: feedback.entitiesStatus,
     humanReviewStatus: feedback.humanReviewStatus,
+    citizenCategory: feedback.citizenCategory,
+    resolutionStatus: feedback.resolutionStatus,
+    citizenStatus: citizenFacingStatus(feedback),
   };
 }
 
@@ -303,7 +332,11 @@ export const getMyFeedbackStatus = query({
     if (feedback.submittedBy !== currentUser.authId) {
       throw new Error("Unauthorized: Feedback belongs to another citizen");
     }
-    return publicCitizenFeedbackStatus(feedback);
+    const project = await ctx.db.get(feedback.projectId);
+    return {
+      ...publicCitizenFeedbackStatus(feedback),
+      projectName: project?.name ?? "Unavailable project",
+    };
   },
 });
 
@@ -334,7 +367,19 @@ export const listMyFeedback = query({
       }
       feedback = feedback.slice(0, args.limit);
     }
-    return feedback.map(publicCitizenFeedbackStatus);
+    const names = new Map<string, string>();
+    const result: any[] = [];
+    for (const item of feedback) {
+      if (!names.has(item.projectId)) {
+        const project = await ctx.db.get(item.projectId);
+        names.set(item.projectId, project?.name ?? "Unavailable project");
+      }
+      result.push({
+        ...publicCitizenFeedbackStatus(item),
+        projectName: names.get(item.projectId),
+      });
+    }
+    return result;
   },
 });
 
@@ -366,7 +411,7 @@ export const listProjectFeedback = query({
       feedback = feedback.slice(0, args.limit);
     }
 
-    return feedback;
+    return feedback.map(officialFeedbackView);
   },
 });
 

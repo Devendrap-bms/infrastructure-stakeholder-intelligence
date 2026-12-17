@@ -1,253 +1,246 @@
 "use client";
+
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { useMutation } from "convex/react";
-import { api } from "@/lib/convex-client";
-import { useAuthClient } from "@/hooks/use-auth-client";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { AuthLayout } from "@/components/app/auth-layout";
+import { describedBy, Field } from "@/components/app/field";
+import { LabeledSelect } from "@/components/app/labeled-select";
+import { Notice } from "@/components/app/page-states";
+import { PasswordInput } from "@/components/app/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { authClient } from "@/lib/auth-client";
+import {
+  REQUESTED_ROLE_KEY,
+  SIGNUP_ROLE_OPTIONS,
+  safeNextPath,
+} from "@/lib/domain";
 
-type Role = "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const roles = [
-  { value: "admin", label: "Platform Administrator", description: "Overall platform administration and user management" },
-  { value: "department_admin", label: "Department Administrator", description: "Manages projects within a department" },
-  { value: "project_manager", label: "Project Official / Manager", description: "Creates and manages infrastructure projects" },
-  { value: "analyst", label: "Analyst / Reviewer", description: "Reviews and analyzes project data and risks" },
-  { value: "citizen", label: "Citizen", description: "Provides feedback on public infrastructure projects" },
-];
+type Errors = Partial<
+  Record<"name" | "email" | "password" | "confirm" | "terms", string>
+>;
 
-export default function SignupPage() {
+function SignupForm() {
   const router = useRouter();
-  const { signIn, isAuthenticated } = useAuthClient();
-  const completeRegistration = useMutation(api.users.completeRegistration);
-  const assignRole = useMutation(api.users.assignRole);
+  const next = safeNextPath(useSearchParams().get("next"));
+  const [accountType, setAccountType] = useState("citizen");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [name, setName] = useState("");
-  const [selectedRole, setSelectedRole] = useState<Role | null>(null);
+  const [confirm, setConfirm] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const [department, setDepartment] = useState("");
-  const [agency, setAgency] = useState("");
-  const [organization, setOrganization] = useState("");
-  const [expertise, setExpertise] = useState("");
-
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const selectedRoleData = roles.find(r => r.value === selectedRole);
-
-  const showDepartmentFields = selectedRole === "department_admin";
-  const showAgencyField = selectedRole === "analyst";
-  const showExpertiseField = selectedRole === "project_manager";
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (password !== confirmPassword) {
-      setError("Passwords do not match");
-      return;
+  function validate(): Errors {
+    const next: Errors = {};
+    if (name.trim().length < 2) next.name = "Enter your full name.";
+    if (!EMAIL_PATTERN.test(email.trim()))
+      next.email = "Enter a valid email address.";
+    if (password.length < 8) next.password = "Use at least 8 characters.";
+    else if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+      next.password = "Use a mix of letters and numbers.";
     }
+    if (confirm !== password) next.confirm = "The passwords do not match.";
+    if (!accepted)
+      next.terms = "You need to accept the terms and privacy policy.";
+    return next;
+  }
 
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters");
-      return;
-    }
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (submitting) return;
+    const found = validate();
+    setErrors(found);
+    setFormError(null);
+    if (Object.keys(found).length > 0) return;
 
-    if (!selectedRole) {
-      setError("Please select a role");
-      return;
-    }
-
-    // Citizen role signups don't need role assignment - they get citizen role by default
-    if (selectedRole === "citizen") {
-      try {
-        await signIn(email, password, true);
-
-        const finalName = name || email.split("@")[0];
-        await completeRegistration({ name: finalName });
-
-        router.push("/public/projects");
-      } catch (err: any) {
-        setError(err.message || "Signup failed");
-      } finally {
-        setIsLoading(false);
+    setSubmitting(true);
+    const result = await authClient.signUp.email({
+      name: name.trim(),
+      email: email.trim(),
+      password,
+    });
+    if (result.error) {
+      // A configuration problem is not the person's mistake: say so plainly
+      if (result.error.message?.toLowerCase().includes("origin")) {
+        setFormError(
+          "Sign-up is not set up for this web address yet. Please tell the administrator.",
+        );
+        setSubmitting(false);
+        return;
       }
+      // Same wording whether or not the email is already registered
+      setFormError(
+        "We could not create this account. If you may already have one, log in or reset your password.",
+      );
+      setSubmitting(false);
       return;
     }
-
-    setIsLoading(true);
-
+    // An official role is only a request. It is sent once the profile is completed.
     try {
-      await signIn(email, password, true);
-
-      const finalName = name || email.split("@")[0];
-      await completeRegistration({ name: finalName });
-
-      // Store role assignment for the register page to process
-      const roleAssignment = {
-        role: selectedRole,
-        department,
-        agency,
-        expertise,
-        organization,
-      };
-      sessionStorage.setItem("pending_role_assignment", JSON.stringify(roleAssignment));
-
-      router.push("/auth/register");
-    } catch (err: any) {
-      setError(err.message || "Signup failed");
-    } finally {
-      setIsLoading(false);
+      if (accountType === "citizen")
+        window.localStorage.removeItem(REQUESTED_ROLE_KEY);
+      else window.localStorage.setItem(REQUESTED_ROLE_KEY, accountType);
+    } catch {
+      // Without storage the request can be made later from the profile page.
     }
-  };
-
-  if (isAuthenticated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <Card className="w-full max-w-md">
-          <CardContent className="p-6">
-            <p className="text-center text-muted-foreground">Redirecting...</p>
-          </CardContent>
-        </Card>
-      </div>
+    // Registration does not log the person in: they log in next.
+    await authClient.signOut();
+    router.replace(
+      `/auth/login?registered=1${next ? `&next=${encodeURIComponent(next)}` : ""}`,
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <Card className="w-full max-w-2xl">
-        <CardHeader>
-          <CardTitle>Create Your Account</CardTitle>
-          <CardDescription>
-            Join the Infrastructure Stakeholder Intelligence Platform
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {error && <p className="text-sm text-destructive">{error}</p>}
+    <AuthLayout
+      title="Create a citizen account"
+      description="Citizen accounts let you follow projects, share feedback and ask questions."
+      footer={
+        <p>
+          Already registered?{" "}
+          <Link
+            href={
+              next
+                ? `/auth/login?next=${encodeURIComponent(next)}`
+                : "/auth/login"
+            }
+            className="font-medium text-primary hover:underline"
+          >
+            Log in
+          </Link>
+          . Officials are given access by an administrator.
+        </p>
+      }
+    >
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+        {formError ? (
+          <Notice tone="warning" title="Could not create account">
+            {formError}{" "}
+            <Link
+              href="/auth/forgot-password"
+              className="font-medium underline"
+            >
+              Reset password
+            </Link>
+          </Notice>
+        ) : null}
+        <Field id="name" label="Full name" error={errors.name} required>
+          <Input
+            id="name"
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-invalid={!!errors.name}
+            aria-describedby={describedBy("name", errors.name)}
+          />
+        </Field>
+        <Field id="email" label="Email" error={errors.email} required>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={!!errors.email}
+            aria-describedby={describedBy("email", errors.email)}
+          />
+        </Field>
+        <Field
+          id="password"
+          label="Password"
+          hint="At least 8 characters, with letters and numbers."
+          error={errors.password}
+          required
+        >
+          <PasswordInput
+            id="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            aria-invalid={!!errors.password}
+            aria-describedby={describedBy("password", errors.password, "hint")}
+          />
+        </Field>
+        <Field
+          id="confirm"
+          label="Confirm password"
+          error={errors.confirm}
+          required
+        >
+          <PasswordInput
+            id="confirm"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            aria-invalid={!!errors.confirm}
+            aria-describedby={describedBy("confirm", errors.confirm)}
+          />
+        </Field>
+        <Field
+          id="role"
+          label="Account type"
+          hint="Everyone starts as a citizen. For an official role, an administrator reviews your request before anything changes."
+        >
+          <LabeledSelect
+            value={accountType}
+            onValueChange={setAccountType}
+            options={SIGNUP_ROLE_OPTIONS}
+          />
+        </Field>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-start gap-2">
+            <input
+              id="terms"
+              type="checkbox"
+              checked={accepted}
+              onChange={(e) => setAccepted(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-primary"
+              aria-invalid={!!errors.terms}
+              aria-describedby={describedBy("terms", errors.terms)}
+            />
+            <label htmlFor="terms" className="text-sm">
+              I accept the{" "}
+              <Link
+                href="/help#terms"
+                className="text-primary underline"
+                target="_blank"
+              >
+                terms
+              </Link>{" "}
+              and{" "}
+              <Link
+                href="/help#privacy"
+                className="text-primary underline"
+                target="_blank"
+              >
+                privacy policy
+              </Link>
+              .
+            </label>
+          </div>
+          {errors.terms ? (
+            <p id="terms-error" className="text-sm text-destructive">
+              {errors.terms}
+            </p>
+          ) : null}
+        </div>
+        <Button type="submit" size="lg" disabled={submitting || !accepted}>
+          {submitting ? "Creating account…" : "Create account"}
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
 
-            <div>
-              <Label htmlFor="name">Full Name</Label>
-              <Input
-                id="name"
-                placeholder="Enter your full name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="name@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="role">Role</Label>
-              <Select value={selectedRole || ""} onValueChange={(value) => setSelectedRole(value as Role)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select your role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {roles.map((role) => (
-                    <SelectItem key={role.value} value={role.value}>
-                      <div>
-                        <div className="font-medium">{role.label}</div>
-                        <div className="text-sm text-muted-foreground">{role.description}</div>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="Create a password (min 8 characters)"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="confirmPassword">Confirm Password</Label>
-              <Input
-                id="confirmPassword"
-                type="password"
-                placeholder="Confirm your password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-              />
-            </div>
-
-            {selectedRole === "department_admin" && (
-              <div>
-                <Label htmlFor="department">Department</Label>
-                <Input
-                  id="department"
-                  placeholder="Department name"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  required
-                />
-              </div>
-            )}
-
-            {selectedRole === "analyst" && (
-              <div>
-                <Label htmlFor="agency">Assigned Agency</Label>
-                <Input
-                  id="agency"
-                  placeholder="Agency name"
-                  value={agency}
-                  onChange={(e) => setAgency(e.target.value)}
-                  required
-                />
-              </div>
-            )}
-
-            {selectedRole === "project_manager" && (
-              <div>
-                <Label htmlFor="expertise">Expertise / Designation</Label>
-                <Input
-                  id="expertise"
-                  placeholder="e.g., Environmental Engineering, Risk Analyst"
-                  value={expertise}
-                  onChange={(e) => setExpertise(e.target.value)}
-                />
-              </div>
-            )}
-
-            <Button type="submit" className="w-full" disabled={isLoading}>
-              {isLoading ? "Creating Account..." : "Create Account"}
-            </Button>
-          </form>
-        </CardContent>
-        <CardFooter className="flex justify-center">
-          <p className="text-sm text-muted-foreground">
-            Already have an account? <Link href="/auth/login" className="underline-offset-4 hover:underline">Login</Link>
-          </p>
-        </CardFooter>
-      </Card>
-    </div>
+export default function SignupPage() {
+  return (
+    <Suspense>
+      <SignupForm />
+    </Suspense>
   );
 }
