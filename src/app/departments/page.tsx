@@ -26,9 +26,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState } from "react";
 
 const ROLES = [
-  { value: "analyst", label: "Analyst/Reviewer", color: "bg-orange-100 text-orange-600" },
-  { value: "project_manager", label: "Project Manager", color: "bg-green-100 text-green-800" },
-  { value: "member", label: "Member", color: "bg-gray-100 text-gray-600" },
+  { value: "analyst", label: "Analyst/Reviewer", color: "bg-chart-3/20 text-chart-3" },
+  { value: "project_manager", label: "Project Manager", color: "bg-chart-2/20 text-chart-2" },
+  { value: "member", label: "Member", color: "bg-muted text-muted-foreground" },
 ];
 
 function StatCard({ title, value, icon }: { title: string; value: number | string; icon: React.ReactNode }) {
@@ -36,10 +36,10 @@ function StatCard({ title, value, icon }: { title: string; value: number | strin
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <div className="text-foreground">{icon}</div>
+        <div className="text-primary">{icon}</div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-2xl font-bold text-card-foreground">{value}</div>
       </CardContent>
     </Card>
   );
@@ -205,23 +205,23 @@ export default function DepartmentsPage() {
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold">{deptDetails.name}</h1>
         {isDeptAdmin && (
-          <Badge className={deptDetails.isActive ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-600"}>
+          <Badge className={deptDetails.isActive ? "bg-chart-2/20 text-chart-2" : "bg-muted text-muted-foreground"}>
             {deptDetails.isActive ? "Active" : "Inactive"}
           </Badge>
         )}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <StatCard title="Total Members" value={members.length} icon={<Users className="h-4 w-4 text-blue-600" />} />
+        <StatCard title="Total Members" value={members.length} icon={<Users className="h-4 w-4 text-chart-1" />} />
         <StatCard
           title="Department Admins"
           value={members.filter(m => m.role === "admin").length}
-          icon={<Shield className="h-4 w-4 text-purple-600" />}
+          icon={<Shield className="h-4 w-4 text-chart-4" />}
         />
         <StatCard
           title="Active Projects"
           value={listDepartmentProjects?.length || 0}
-          icon={<Building className="h-4 w-4 text-green-600" />}
+          icon={<Building className="h-4 w-4 text-chart-2" />}
         />
       </div>
 
@@ -278,7 +278,7 @@ export default function DepartmentsPage() {
                           <td className="font-medium">{member.name || member.email}</td>
                           <td>{member.email}</td>
                           <td>
-                            <Badge className={member.role === "admin" ? "bg-purple-100 text-purple-800" : "bg-gray-100 text-gray-600"}>
+                            <Badge className={member.role === "admin" ? "bg-chart-4/20 text-chart-4" : "bg-muted text-muted-foreground"}>
                               {member.role === "admin" ? "Admin" : "Member"}
                             </Badge>
                           </td>

@@ -31,12 +31,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useState } from "react";
 
 const ENTITY_TYPES = [
-  { value: "stakeholder", label: "Stakeholder", icon: Users, color: "bg-blue-100 text-blue-800" },
-  { value: "project", label: "Project", icon: FolderKanban, color: "bg-green-100 text-green-800" },
-  { value: "document", label: "Document", icon: FileText, color: "bg-purple-100 text-purple-800" },
-  { value: "impact", label: "Impact", icon: AlertTriangle, color: "bg-red-100 text-red-800" },
-  { value: "concern", label: "Concern", icon: MessageSquare, color: "bg-orange-100 text-orange-800" },
-  { value: "location", label: "Location", icon: MapPin, color: "bg-gray-100 text-gray-800" },
+  { value: "stakeholder", label: "Stakeholder", icon: Users, color: "bg-chart-1/20 text-chart-1" },
+  { value: "project", label: "Project", icon: FolderKanban, color: "bg-chart-2/20 text-chart-2" },
+  { value: "document", label: "Document", icon: FileText, color: "bg-chart-4/20 text-chart-4" },
+  { value: "impact", label: "Impact", icon: AlertTriangle, color: "bg-destructive/20 text-destructive" },
+  { value: "concern", label: "Concern", icon: MessageSquare, color: "bg-chart-3/20 text-chart-3" },
+  { value: "location", label: "Location", icon: MapPin, color: "bg-muted text-muted-foreground" },
 ];
 
 function formatDate(timestamp: number | undefined): string {

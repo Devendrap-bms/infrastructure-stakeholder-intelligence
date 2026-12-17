@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import { useEffect } from "react";
 
 function formatDate(timestamp: number | undefined): string {
   if (!timestamp) return "Unknown";
@@ -27,9 +28,9 @@ function formatDate(timestamp: number | undefined): string {
 }
 
 const PRIORITY_STYLES: Record<string, string> = {
-  high: "bg-red-100 text-red-800",
-  medium: "bg-yellow-100 text-yellow-800",
-  low: "bg-green-100 text-green-800",
+  high: "bg-destructive/20 text-destructive",
+  medium: "bg-chart-3/20 text-chart-3",
+  low: "bg-chart-2/20 text-chart-2",
 };
 
 function PriorityBadge({ priority }: { priority: string }) {
@@ -45,10 +46,10 @@ function StatCard({ title, value, icon }: { title: string; value: number; icon: 
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <div className="text-foreground">{icon}</div>
+        <div className="text-primary">{icon}</div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-2xl font-bold text-card-foreground">{value}</div>
       </CardContent>
     </Card>
   );
@@ -83,6 +84,34 @@ function ConcernRow({ concern }: { concern: any }) {
 
 export default function ConcernsPage() {
   const router = useRouter();
+
+  // Get current user role
+  const currentUser = useQuery(api.auth.getUserWithRole, {});
+  const role = currentUser?.role as string | undefined;
+  const isCitizen = role === "citizen";
+
+  // Redirect citizens to my-feedback
+  useEffect(() => {
+    if (isCitizen) {
+      router.push("/my-feedback");
+    }
+  }, [isCitizen, router]);
+
+  // Show loading for citizens while redirecting (or for other roles while loading)
+  if (!currentUser || isCitizen) {
+    return (
+      <div className="space-y-6">
+        <div className="flex justify-between items-center">
+          <h1 className="text-2xl font-bold">Concerns</h1>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {[...Array(6)].map((_, i) => (
+            <Skeleton key={i} className="h-48 w-full" />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   // Get user's projects
   const projects = useQuery(api.projects.listProjects);
@@ -140,22 +169,22 @@ export default function ConcernsPage() {
         <StatCard
           title="High Priority"
           value={highCount}
-          icon={<AlertTriangle className="h-4 w-4 text-red-600" />}
+          icon={<AlertTriangle className="h-4 w-4 text-destructive" />}
         />
         <StatCard
           title="Medium Priority"
           value={mediumCount}
-          icon={<AlertTriangle className="h-4 w-4 text-yellow-600" />}
+          icon={<AlertTriangle className="h-4 w-4 text-chart-3" />}
         />
         <StatCard
           title="Low Priority"
           value={lowCount}
-          icon={<AlertTriangle className="h-4 w-4 text-green-600" />}
+          icon={<AlertTriangle className="h-4 w-4 text-chart-2" />}
         />
         <StatCard
           title="Total Concerns"
           value={allConcerns.length}
-          icon={<TrendingUp className="h-4 w-4" />}
+          icon={<TrendingUp className="h-4 w-4 text-primary" />}
         />
       </div>
 

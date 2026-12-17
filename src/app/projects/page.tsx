@@ -18,6 +18,8 @@ import { useQuery } from "convex/react";
 import { api } from "@/lib/convex-client";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDistanceToNow } from "date-fns";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 
 function formatDate(timestamp: number | undefined): string {
   if (!timestamp) return "Unknown";
@@ -25,15 +27,15 @@ function formatDate(timestamp: number | undefined): string {
 }
 
 interface ProjectTableProps {
-  projects: any[];
+  projects: any[] | undefined;
 }
 
 function ProjectTable({ projects }: ProjectTableProps) {
   const statusStyles: Record<string, string> = {
-    planning: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
-    active: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
-    completed: "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200",
-    cancelled: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-800",
+    planning: "bg-chart-1/20 text-chart-1",
+    active: "bg-chart-2/20 text-chart-2",
+    completed: "bg-secondary/20 text-secondary",
+    cancelled: "bg-destructive/20 text-destructive",
   };
 
   return (
@@ -117,9 +119,24 @@ function ProjectTable({ projects }: ProjectTableProps) {
 }
 
 export default function ProjectsPage() {
+  const router = useRouter();
+
+  // Get current user role
+  const currentUser = useQuery(api.auth.getUserWithRole, {});
+  const role = currentUser?.role as string | undefined;
+  const isCitizen = role === "citizen";
+
+  // Redirect citizens to public projects
+  useEffect(() => {
+    if (isCitizen) {
+      router.push("/public/projects");
+    }
+  }, [isCitizen, router]);
+
   const projects = useQuery(api.projects.listProjects, {});
 
-  if (!projects) {
+  // Show loading for citizens while redirecting (or for other roles while loading)
+  if (!currentUser || isCitizen) {
     return (
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

@@ -603,18 +603,62 @@ export const getProjectPriorityReviews = query({
   },
 });
 
-// Get all priority reviews (admin only)
+// Get all priority reviews (role-based access)
 export const getAllPriorityReviews = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
 
-    if (currentUser.role !== "admin") {
-      throw new Error("Unauthorized: Admin access required");
+    // Citizens cannot access prioritization data
+    if (currentUser.role === "citizen") {
+      throw new Error("Unauthorized: Citizen cannot access prioritization");
     }
 
+    // Get accessible projects based on role
+    let accessibleProjectIds: string[] = [];
+
+    if (currentUser.role === "admin" || currentUser.role === "analyst") {
+      // Admin and analyst can see all projects
+      const allProjects = await ctx.db.query("projects").collect();
+      accessibleProjectIds = allProjects.map((p: any) => p._id);
+    } else if (currentUser.role === "department_admin") {
+      // Department admin can only see their department's projects
+      if (currentUser.departmentId) {
+        const deptProjects = await ctx.db
+          .query("projects")
+          .withIndex("by_department", (q: any) =>
+            q.eq("departmentId", currentUser.departmentId),
+          )
+          .collect();
+        accessibleProjectIds = deptProjects.map((p: any) => p._id);
+      }
+    } else if (currentUser.role === "project_manager") {
+      // Project manager can only see their owned projects
+      const ownedProjects = await ctx.db
+        .query("projects")
+        .withIndex("by_owner", (q: any) => q.eq("ownerId", currentUser.authId))
+        .collect();
+      accessibleProjectIds = ownedProjects.map((p: any) => p._id);
+
+      // Also get projects they're a member of
+      const memberships = await ctx.db
+        .query("project_members")
+        .withIndex("user_projects", (q: any) =>
+          q.eq("userId", currentUser.authId),
+        )
+        .collect();
+      const memberProjectIds = memberships.map((m: any) => m.projectId);
+      accessibleProjectIds = [...new Set([...accessibleProjectIds, ...memberProjectIds])];
+    }
+
+    if (accessibleProjectIds.length === 0) {
+      return { reviews: [] };
+    }
+
+    // Get reviews for accessible projects
     const reviews = await ctx.db
       .query("priority_reviews")
+      .filter((r: any) => accessibleProjectIds.includes(r.projectId))
       .order("desc", "reviewedAt")
       .take(args.limit || 50);
 

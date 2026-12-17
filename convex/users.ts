@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
+import { writeAudit } from "./audit";
 import { authComponent } from "./auth";
 
 async function getCurrentAppUser(ctx: any) {
@@ -176,6 +177,14 @@ export const assignRole = mutation({
     if (!user) throw new Error("User not found");
 
     await ctx.db.patch(args.userId, { role: args.role });
+    await writeAudit(
+      ctx,
+      admin,
+      "user.role_changed",
+      "user",
+      args.userId,
+      `Role changed from ${user.role} to ${args.role}`,
+    );
     return { success: true };
   },
 });
@@ -329,6 +338,14 @@ export const updateUserAccountStatus = mutation({
     if (!user) throw new Error("User not found");
 
     await ctx.db.patch(args.userId, { isBlocked: args.isBlocked });
+    await writeAudit(
+      ctx,
+      admin,
+      args.isBlocked ? "user.blocked" : "user.unblocked",
+      "user",
+      args.userId,
+      args.isBlocked ? "Account blocked" : "Account unblocked",
+    );
     return { success: true };
   },
 });

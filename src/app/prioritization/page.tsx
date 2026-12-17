@@ -33,10 +33,10 @@ function StatCard({ title, value, icon }: { title: string; value: number | strin
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <div className="text-foreground">{icon}</div>
+        <div className="text-primary">{icon}</div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-2xl font-bold text-card-foreground">{value}</div>
       </CardContent>
     </Card>
   );
@@ -83,17 +83,17 @@ export default function PrioritizationPage() {
         <StatCard
           title="Total Projects"
           value={totalProjects}
-          icon={<BarChart3 className="h-4 w-4" />}
+          icon={<BarChart3 className="h-4 w-4 text-primary" />}
         />
         <StatCard
           title="Ranked"
           value={projects.length}
-          icon={<Trophy className="h-4 w-4 text-yellow-600" />}
+          icon={<Trophy className="h-4 w-4 text-accent" />}
         />
         <StatCard
           title="Reviewed"
           value={allReviews ? allReviews.length : 0}
-          icon={<CheckCircle className="h-4 w-4 text-green-600" />}
+          icon={<CheckCircle className="h-4 w-4 text-chart-2" />}
         />
         <StatCard
           title="Generated"
@@ -104,7 +104,7 @@ export default function PrioritizationPage() {
 
       {projects.length === 0 ? (
         <div className="text-center py-12">
-          <Trophy className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+          <Trophy className="h-12 w-12 mx-auto text-accent mb-4" />
           <p className="text-muted-foreground mb-2">No projects to prioritize</p>
           <p className="text-sm text-muted-foreground">
             Create projects and add documents/feedback to generate prioritization.
@@ -141,7 +141,7 @@ export default function PrioritizationPage() {
                       <div className="flex items-center gap-1">
                         <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-blue-500"
+                            className="h-full bg-primary"
                             style={{ width: `${(project.scores?.citizenDemand || 0) * 100}%` }}
                           />
                         </div>
@@ -154,7 +154,7 @@ export default function PrioritizationPage() {
                       <div className="flex items-center gap-1">
                         <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-red-500"
+                            className="h-full bg-destructive"
                             style={{ width: `${(project.scores?.urgencyPublicNeed || 0) * 100}%` }}
                           />
                         </div>
@@ -167,7 +167,7 @@ export default function PrioritizationPage() {
                       <div className="flex items-center gap-1">
                         <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-orange-500"
+                            className="h-full bg-chart-3"
                             style={{ width: `${(project.scores?.riskIntelligence || 0) * 100}%` }}
                           />
                         </div>
@@ -180,7 +180,7 @@ export default function PrioritizationPage() {
                       <div className="flex items-center gap-1">
                         <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-green-500"
+                            className="h-full bg-chart-2"
                             style={{ width: `${(project.scores?.feasibility || 0) * 100}%` }}
                           />
                         </div>
@@ -193,7 +193,7 @@ export default function PrioritizationPage() {
                       <div className="flex items-center gap-1">
                         <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-purple-500"
+                            className="h-full bg-chart-4"
                             style={{ width: `${(project.scores?.evidenceCompleteness || 0) * 100}%` }}
                           />
                         </div>
@@ -202,7 +202,7 @@ export default function PrioritizationPage() {
                     </div>
                   </td>
                   <td>
-                    <Badge variant="outline" className="capitalize">
+                    <Badge variant="outline" className="bg-muted text-muted-foreground capitalize">
                       {project.reviewStatus || "pending"}
                     </Badge>
                   </td>

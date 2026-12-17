@@ -20,7 +20,9 @@ import {
   BookOpen,
   Search,
   History,
+  Shield,
 } from "lucide-react";
+import { useEffect } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
@@ -34,10 +36,10 @@ function StatCard({ title, value, icon }: { title: string; value: number; icon: 
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <div className="text-foreground">{icon}</div>
+        <div className="text-primary">{icon}</div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-2xl font-bold text-card-foreground">{value}</div>
       </CardContent>
     </Card>
   );
@@ -46,7 +48,39 @@ function StatCard({ title, value, icon }: { title: string; value: number; icon: 
 export default function HistoricalPage() {
   const router = useRouter();
 
-  // Get all historical evidence (public access)
+  // Get current user role
+  const currentUser = useQuery(api.auth.getUserWithRole, {});
+  const role = currentUser?.role as string | undefined;
+  const isCitizen = role === "citizen";
+
+  // Redirect citizens (backend blocks them anyway, but show nice message)
+  useEffect(() => {
+    if (isCitizen) {
+      router.push("/dashboard");
+    }
+  }, [isCitizen, router]);
+
+  // Show loading for citizens while redirecting (or for other roles while loading)
+  if (!currentUser || isCitizen) {
+    return (
+      <div className="space-y-6">
+        <div className="flex justify-between items-center">
+          <h1 className="text-2xl font-bold">Historical Evidence</h1>
+        </div>
+        <Card>
+          <CardContent className="p-6 text-center">
+            <Shield className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+            <p className="text-muted-foreground mb-2">Historical evidence is restricted to authenticated users</p>
+            <Button variant="outline" onClick={() => router.push("/dashboard")}>
+              Dashboard
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // Get all historical evidence
   const historicalEvidence = useQuery(api.historicalEvidence.getHistoricalEvidence, { limit: 50 });
 
   if (!historicalEvidence) {

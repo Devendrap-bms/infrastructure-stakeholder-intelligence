@@ -25,18 +25,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 const RISK_LEVELS = [
-  { value: "critical", label: "Critical", color: "bg-red-100 text-red-800" },
-  { value: "high", label: "High", color: "bg-orange-100 text-orange-800" },
-  { value: "medium", label: "Medium", color: "bg-yellow-100 text-yellow-800" },
-  { value: "low", label: "Low", color: "bg-green-100 text-green-800" },
-  { value: "INSUFFICIENT_DATA", label: "Insufficient Data", color: "bg-gray-100 text-gray-600" },
+  { value: "critical", label: "Critical", color: "bg-destructive/20 text-destructive" },
+  { value: "high", label: "High", color: "bg-chart-5/20 text-chart-5" },
+  { value: "medium", label: "Medium", color: "bg-chart-3/20 text-chart-3" },
+  { value: "low", label: "Low", color: "bg-chart-2/20 text-chart-2" },
+  { value: "INSUFFICIENT_DATA", label: "Insufficient Data", color: "bg-muted text-muted-foreground" },
 ];
 
 const RISK_STATUSES = [
-  { value: "PENDING_REVIEW", label: "Pending Review", color: "bg-yellow-100 text-yellow-800" },
-  { value: "ACCEPTED", label: "Accepted", color: "bg-green-100 text-green-800" },
-  { value: "REJECTED", label: "Rejected", color: "bg-red-100 text-red-800" },
-  { value: "UNRESOLVED", label: "Unresolved", color: "bg-orange-100 text-orange-800" },
+  { value: "PENDING_REVIEW", label: "Pending Review", color: "bg-chart-3/20 text-chart-3" },
+  { value: "ACCEPTED", label: "Accepted", color: "bg-chart-2/20 text-chart-2" },
+  { value: "REJECTED", label: "Rejected", color: "bg-destructive/20 text-destructive" },
+  { value: "UNRESOLVED", label: "Unresolved", color: "bg-accent/20 text-accent" },
 ];
 
 function StatCard({ title, value, icon, color }: { title: string; value: number; icon: React.ReactNode; color?: string }) {
@@ -44,10 +44,10 @@ function StatCard({ title, value, icon, color }: { title: string; value: number;
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <div className={color || "text-foreground"}>{icon}</div>
+        <div className={color || "text-primary"}>{icon}</div>
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <div className="text-2xl font-bold text-card-foreground">{value}</div>
       </CardContent>
     </Card>
   );
@@ -166,20 +166,20 @@ export default function RiskPage() {
         <StatCard
           title="High Priority"
           value={riskCounts.critical + riskCounts.high}
-          icon={<ShieldAlert className="h-4 w-4 text-red-600" />}
-          color="text-red-600"
+          icon={<ShieldAlert className="h-4 w-4 text-destructive" />}
+          color="text-destructive"
         />
         <StatCard
           title="Pending Review"
           value={riskCounts.pending}
-          icon={<AlertTriangle className="h-4 w-4 text-yellow-600" />}
-          color="text-yellow-600"
+          icon={<AlertTriangle className="h-4 w-4 text-chart-3" />}
+          color="text-chart-3"
         />
         <StatCard
           title="Medium Priority"
           value={riskCounts.medium}
-          icon={<Shield className="h-4 w-4 text-orange-600" />}
-          color="text-orange-600"
+          icon={<Shield className="h-4 w-4 text-chart-1" />}
+          color="text-chart-1"
         />
         <StatCard
           title="Total Risks"

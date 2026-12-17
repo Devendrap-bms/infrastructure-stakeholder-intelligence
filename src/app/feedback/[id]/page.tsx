@@ -38,10 +38,10 @@ function formatDate(timestamp: number | undefined): string {
 
 function ProcessingStatusBadge({ status, attempt }: { status: string; attempt?: number }) {
   const statusConfig: Record<string, { color: string; label: string; icon: React.ReactNode }> = {
-    pending: { color: "bg-yellow-100 text-yellow-800", label: "Pending", icon: <AlertTriangle className="h-3 w-3" /> },
-    processing: { color: "bg-blue-100 text-blue-800", label: "Processing", icon: <RefreshCw className="h-3 w-3 animate-spin" /> },
-    completed: { color: "bg-green-100 text-green-800", label: "Completed", icon: <CheckCircle className="h-3 w-3" /> },
-    failed: { color: "bg-red-100 text-red-800", label: "Failed", icon: <XCircle className="h-3 w-3" /> },
+    pending: { color: "bg-chart-3/20 text-chart-3", label: "Pending", icon: <AlertTriangle className="h-3 w-3" /> },
+    processing: { color: "bg-chart-1/20 text-chart-1", label: "Processing", icon: <RefreshCw className="h-3 w-3 animate-spin" /> },
+    completed: { color: "bg-chart-2/20 text-chart-2", label: "Completed", icon: <CheckCircle className="h-3 w-3" /> },
+    failed: { color: "bg-destructive/20 text-destructive", label: "Failed", icon: <XCircle className="h-3 w-3" /> },
   };
 
   const config = statusConfig[status] || statusConfig["pending"];
@@ -156,19 +156,19 @@ export default function FeedbackDetailPage() {
                     <div>
                       <span className="text-muted-foreground">Human Review: </span>
                       {feedback.humanReviewStatus === "reviewed" && (
-                        <Badge className="bg-green-100 text-green-800">
+                        <Badge className="bg-chart-2/20 text-chart-2">
                           <CheckCircle className="h-3 w-3 mr-1" />
                           Reviewed
                         </Badge>
                       )}
                       {feedback.humanReviewStatus === "flagged" && (
-                        <Badge className="bg-red-100 text-red-800">
+                        <Badge className="bg-destructive/20 text-destructive">
                           <Flag className="h-3 w-3 mr-1" />
                           Flagged
                         </Badge>
                       )}
                       {feedback.humanReviewStatus === "pending" && (
-                        <Badge variant="outline" className="bg-yellow-100 text-yellow-800">
+                        <Badge variant="outline" className="bg-chart-3/20 text-chart-3">
                           Pending
                         </Badge>
                       )}

@@ -8,8 +8,12 @@
  * @module
  */
 
+import type * as access from "../access.js";
+import type * as admin_setup from "../admin_setup.js";
+import type * as audit from "../audit.js";
 import type * as auth from "../auth.js";
 import type * as citizen_feedback from "../citizen_feedback.js";
+import type * as citizen_portal from "../citizen_portal.js";
 import type * as citizen_qa from "../citizen_qa.js";
 import type * as cleanupDuplicatePaimanaRecords from "../cleanupDuplicatePaimanaRecords.js";
 import type * as correctPaimanaRecords from "../correctPaimanaRecords.js";
@@ -24,8 +28,13 @@ import type * as historicalEvidence from "../historicalEvidence.js";
 import type * as historicalEvidenceMigration from "../historicalEvidenceMigration.js";
 import type * as http from "../http.js";
 import type * as ml_service from "../ml_service.js";
+import type * as notifications from "../notifications.js";
+import type * as officials from "../officials.js";
+import type * as password_reset from "../password_reset.js";
 import type * as prioritization from "../prioritization.js";
 import type * as prioritization_helpers from "../prioritization_helpers.js";
+import type * as profile from "../profile.js";
+import type * as project_fields from "../project_fields.js";
 import type * as projects from "../projects.js";
 import type * as risk from "../risk.js";
 import type * as riskInternal from "../riskInternal.js";
@@ -39,8 +48,12 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  access: typeof access;
+  admin_setup: typeof admin_setup;
+  audit: typeof audit;
   auth: typeof auth;
   citizen_feedback: typeof citizen_feedback;
+  citizen_portal: typeof citizen_portal;
   citizen_qa: typeof citizen_qa;
   cleanupDuplicatePaimanaRecords: typeof cleanupDuplicatePaimanaRecords;
   correctPaimanaRecords: typeof correctPaimanaRecords;
@@ -55,8 +68,13 @@ declare const fullApi: ApiFromModules<{
   historicalEvidenceMigration: typeof historicalEvidenceMigration;
   http: typeof http;
   ml_service: typeof ml_service;
+  notifications: typeof notifications;
+  officials: typeof officials;
+  password_reset: typeof password_reset;
   prioritization: typeof prioritization;
   prioritization_helpers: typeof prioritization_helpers;
+  profile: typeof profile;
+  project_fields: typeof project_fields;
   projects: typeof projects;
   risk: typeof risk;
   riskInternal: typeof riskInternal;

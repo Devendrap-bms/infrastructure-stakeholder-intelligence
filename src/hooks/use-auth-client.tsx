@@ -13,6 +13,7 @@ type AuthContextType = {
   signIn: (email: string, password: string, signUp?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   isAuthenticated: boolean;
+  isLoading: boolean;
   user: { email?: string } | null;
 };
 
@@ -20,6 +21,7 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState<{ email?: string } | null>(null);
 
   useEffect(() => {
@@ -31,6 +33,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         setIsAuthenticated(false);
         setUser(null);
+      } finally {
+        setIsLoading(false);
       }
     };
     checkAuth();
@@ -77,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signIn,
     signOut,
     isAuthenticated,
+    isLoading,
     user,
   };
 

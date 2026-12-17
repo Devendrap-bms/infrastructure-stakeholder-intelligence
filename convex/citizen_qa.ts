@@ -2,6 +2,8 @@ import { v } from "convex/values";
 import { query, internalQuery, mutation, internalMutation } from "./_generated/server";
 import { authComponent } from "./auth";
 import { internal } from "./_generated/api";
+import { requireRole, requireActiveUser } from "./access";
+import { languageValidator } from "./project_fields";
 
 type AppUser = {
   authId: string;
@@ -97,7 +99,7 @@ function detectLanguage(text: string): SupportedLanguage {
 type EvidenceProvenance = "DOCUMENTED" | "CITIZEN_VOICE" | "HISTORICAL_ANALOG" | "PATTERN_INFERRED";
 
 interface SourceReference {
-  type: "document" | "feedback" | "historical_evidence" | "entity" | "relationship";
+  type: "document" | "feedback" | "historical_evidence" | "entity" | "relationship" | "project";
   id: string;
   projectId?: string;
   title?: string;
@@ -176,6 +178,7 @@ async function retrieveDocumentPassages(
   projectId: string,
   keywords: string[],
   limit = 10,
+  publicOnly = false,
 ): Promise<SourceReference[]> {
   const db = ctx.db;
   const documents = await db
@@ -185,6 +188,8 @@ async function retrieveDocumentPassages(
 
   const results: SourceReference[] = [];
   for (const doc of documents) {
+    // Citizen Q&A may only read documents officials marked as public
+    if (publicOnly && doc.visibility !== "public") continue;
     if (doc.processingStatus !== "completed" || !doc.totalChunks) continue;
     const chunks = await db
       .query("document_texts")
@@ -526,5 +531,254 @@ export const getQASupportedLanguages = query({
         "kn-Latn": "Kannada (Latin script / Romanized)",
       },
     };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Citizen-facing Q&A. Signed-in citizens, Published projects only.
+// Sources: public project fields, documents marked public, and historical
+// analogies. Never internal documents, other citizens' feedback, risk analysis
+// or knowledge-graph content. Keyword retrieval only; no language model.
+// ---------------------------------------------------------------------------
+
+const UNAVAILABLE_TEXT =
+  "Sorry, I couldn't find verified information to answer this question. Please refer to the project documents or contact the responsible department.";
+
+const TOPICS: Record<string, RegExp> = {
+  timeline:
+    /when|complet|start|begin|timeline|date|duration|how long|ఎప్పుడు|ಯಾವಾಗ|eppudu|yavaga/i,
+  budget:
+    /budget|cost|fund|how much|amount|price|ఖర్చు|బడ్జెట్|ವೆಚ್ಚ|ಬಜೆಟ್|kharchu|vechcha|enta|eshtu|ఎంత|ಎಷ್ಟು/i,
+  location:
+    /where|location|area|affect|communit|village|district|city|ఎక్కడ|ಎಲ್ಲಿ|ekkada|elli|ప్రాంత|ಪ್ರದೇಶ/i,
+  purpose: /why|purpose|benefit|objective|goal|need|enduku|yake|ఎందుకు|ಏಕೆ/i,
+  department: /who|department|responsible|authority|office/i,
+  overview:
+    /what is|about|overview|describe|explain|project|tell me|ప్రాజెక్ట్|ಯೋಜನೆ/i,
+};
+
+function isoDate(ms: number | null | undefined) {
+  return ms ? new Date(ms).toISOString().slice(0, 10) : null;
+}
+
+function buildProjectFactSegments(
+  project: any,
+  department: any,
+  question: string,
+): AnswerSegment[] {
+  const segments: AnswerSegment[] = [];
+  const source: SourceReference = {
+    type: "project",
+    id: project._id,
+    projectId: project._id,
+    title: project.name,
+    provenance: "DOCUMENTED",
+    verificationStatus: "unverified",
+    isHistorical: false,
+  };
+  const fact = (text: string) =>
+    segments.push({
+      text,
+      classification: "documented_fact",
+      sources: [{ ...source, passage: text }],
+    });
+  const missing = (text: string) =>
+    segments.push({ text, classification: "unsupported", sources: [] });
+
+  if (TOPICS.overview.test(question)) {
+    fact(`${project.name}: ${project.description}`);
+  }
+  if (TOPICS.timeline.test(question)) {
+    const start = isoDate(project.startDate);
+    const end = isoDate(project.expectedEndDate);
+    if (start || end) {
+      fact(
+        `Planned start: ${start ?? "not published"}. Expected completion: ${end ?? "not published"}.`,
+      );
+    } else missing("The project timeline has not been published.");
+  }
+  if (TOPICS.budget.test(question)) {
+    if (project.showBudgetPublicly && project.estimatedBudget != null) {
+      fact(
+        `Estimated budget: ${project.estimatedBudget.toLocaleString("en-IN")}.`,
+      );
+    } else missing("The budget has not been made public for this project.");
+  }
+  if (TOPICS.location.test(question)) {
+    const place = [
+      project.location?.address,
+      project.city,
+      project.district,
+      project.state,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const parts: string[] = [];
+    if (place) parts.push(`Location: ${place}.`);
+    if (project.affectedCommunities)
+      parts.push(`Communities affected: ${project.affectedCommunities}.`);
+    if (parts.length) fact(parts.join(" "));
+    else missing("Location details have not been published.");
+  }
+  if (TOPICS.purpose.test(question)) {
+    const parts: string[] = [];
+    if (project.objectives) parts.push(`Objectives: ${project.objectives}`);
+    if (project.expectedBenefits)
+      parts.push(`Expected benefits: ${project.expectedBenefits}`);
+    if (parts.length) fact(parts.join(" "));
+    else missing("Objectives and expected benefits have not been published.");
+  }
+  if (TOPICS.department.test(question)) {
+    if (department?.name) fact(`Responsible department: ${department.name}.`);
+    else missing("The responsible department has not been published.");
+  }
+  return segments;
+}
+
+export const askProjectQuestion = mutation({
+  args: {
+    projectId: v.id("projects"),
+    question: v.string(),
+    language: languageValidator,
+  },
+  handler: async (ctx: any, args) => {
+    const user = await requireRole(ctx, ["citizen"]);
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.publicationStatus !== "published") {
+      throw new Error("Questions can only be asked about published projects");
+    }
+    const question = args.question.trim();
+    if (question.length < 3) throw new Error("Please enter a question");
+    if (question.length > 1000)
+      throw new Error("Question is too long (max 1000 characters)");
+
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    const recent = await ctx.db
+      .query("qa_history")
+      .withIndex("by_user", (q: any) =>
+        q.eq("userAuthId", user.authId).gt("createdAt", hourAgo),
+      )
+      .collect();
+    if (recent.length >= 20) {
+      throw new Error("Question limit reached. Please try again later.");
+    }
+
+    const department = project.departmentId
+      ? await ctx.db.get(project.departmentId)
+      : null;
+    const { entities, categories } = classifyQuestion(question);
+    const keywords = [
+      ...entities,
+      ...question
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w: string) => w.length > 3),
+    ];
+
+    const segments = buildProjectFactSegments(project, department, question);
+    const docSources = await retrieveDocumentPassages(
+      ctx,
+      args.projectId,
+      keywords,
+      3,
+      true,
+    );
+    if (docSources.length > 0) {
+      segments.push({
+        text: `From public project documents: ${docSources.map((d) => d.passage).join("\n---\n")}`,
+        classification: "documented_fact",
+        sources: docSources,
+      });
+    }
+
+    const wantsHistory = categories.some((c) =>
+      [
+        "historical_analogy",
+        "risk_assessment",
+        "risk_mitigation",
+        "impact_analysis",
+      ].includes(c),
+    );
+    if (wantsHistory) {
+      const historical = await retrieveHistoricalEvidence(
+        ctx,
+        categories,
+        [],
+        3,
+      );
+      if (historical.length > 0) {
+        segments.push({
+          text: `Historical analogy from other projects (this does not mean the same will happen here): ${historical.map((h) => h.passage).join("\n---\n")}`,
+          classification: "historical_analogy",
+          sources: historical,
+        });
+      }
+    }
+
+    const supported = segments.filter(
+      (seg) => seg.classification !== "unsupported",
+    );
+    const insufficientEvidence = supported.length === 0;
+    const answer: AnswerSegment[] = insufficientEvidence
+      ? [{ text: UNAVAILABLE_TEXT, classification: "unsupported", sources: [] }]
+      : segments;
+
+    const createdAt = Date.now();
+    const historyId = await ctx.db.insert("qa_history", {
+      userAuthId: user.authId,
+      projectId: args.projectId,
+      question,
+      language: args.language,
+      answer,
+      insufficientEvidence,
+      createdAt,
+    });
+
+    return {
+      historyId,
+      projectId: args.projectId,
+      question,
+      language: args.language,
+      answer,
+      insufficientEvidence,
+      createdAt,
+    };
+  },
+});
+
+export const getProjectQuestionHistory = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx: any, args) => {
+    const user = await requireActiveUser(ctx);
+    const rows = await ctx.db
+      .query("qa_history")
+      .withIndex("by_user_project", (q: any) =>
+        q.eq("userAuthId", user.authId).eq("projectId", args.projectId),
+      )
+      .order("desc")
+      .take(50);
+    return rows.reverse();
+  },
+});
+
+export const listMyQuestions = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx: any, args) => {
+    const user = await requireActiveUser(ctx);
+    const rows = await ctx.db
+      .query("qa_history")
+      .withIndex("by_user", (q: any) => q.eq("userAuthId", user.authId))
+      .order("desc")
+      .take(Math.min(Math.max(args.limit ?? 50, 1), 100));
+    const names = new Map<string, string>();
+    const out = [];
+    for (const row of rows) {
+      if (!names.has(row.projectId)) {
+        const project = await ctx.db.get(row.projectId);
+        names.set(row.projectId, project?.name ?? "Unavailable project");
+      }
+      out.push({ ...row, projectName: names.get(row.projectId) });
+    }
+    return out;
   },
 });

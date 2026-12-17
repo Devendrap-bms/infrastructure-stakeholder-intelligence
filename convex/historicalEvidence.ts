@@ -635,6 +635,7 @@ export const getHistoricalEvidence = query({
   },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.role === "citizen") throw new Error("Unauthorized: Citizen access denied");
 
     let evidence = await ctx.db
       .query("historical_evidence")
@@ -691,6 +692,7 @@ export const getHistoricalEvidenceById = query({
   args: { evidenceId: v.id("historical_evidence") },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.role === "citizen") throw new Error("Unauthorized: Citizen access denied");
 
     const evidence = await ctx.db.get(args.evidenceId);
     if (!evidence) throw new Error("Historical evidence not found");
@@ -703,6 +705,7 @@ export const deleteHistoricalEvidence = mutation({
   args: { evidenceId: v.id("historical_evidence") },
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.role !== "admin") throw new Error("Unauthorized: Admin access required");
 
     const evidence = await ctx.db.get(args.evidenceId);
     if (!evidence) throw new Error("Historical evidence not found");

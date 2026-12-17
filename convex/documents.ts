@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { documentVisibilityValidator } from "./project_fields";
 import {
   mutation,
   query,
@@ -278,6 +279,8 @@ export const storeDocument = mutation({
       v.literal("supporting_report"),
     ),
     provenance: v.string(),
+    // Defaults to "internal": documents are never public unless chosen
+    visibility: v.optional(documentVisibilityValidator),
     metadata: v.object({
       pages: v.optional(v.number()),
       author: v.optional(v.string()),
@@ -358,6 +361,7 @@ export const storeDocument = mutation({
       totalChunks: undefined,
       verificationStatus: "unverified",
       uploadedBy: currentUser.authId,
+      visibility: args.visibility ?? "internal",
       uploadedAt: now,
       updatedAt: now,
       downloadCount: 0,
@@ -407,6 +411,8 @@ export const uploadDocument = mutation({
       v.literal("supporting_report"),
     ),
     provenance: v.string(),
+    // Defaults to "internal": documents are never public unless chosen
+    visibility: v.optional(documentVisibilityValidator),
     metadata: v.object({
       pages: v.optional(v.number()),
       author: v.optional(v.string()),
@@ -487,6 +493,7 @@ export const uploadDocument = mutation({
       totalChunks: undefined,
       verificationStatus: "unverified",
       uploadedBy: currentUser.authId,
+      visibility: args.visibility ?? "internal",
       uploadedAt: now,
       updatedAt: now,
       downloadCount: 0,
@@ -1542,4 +1549,80 @@ export const extractEntitiesHandler = httpAction(async (ctx: any, request: Reque
       headers: { "Content-Type": "application/json" },
     });
   }
+});
+
+// Officials with document write access change who can see a document.
+export const setDocumentVisibility = mutation({
+  args: {
+    documentId: v.id("documents"),
+    visibility: documentVisibilityValidator,
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const document = await ctx.db.get(args.documentId);
+    if (!document) throw new Error("Document not found");
+    const accessLevel = await checkProjectAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+    );
+    if (accessLevel === "none" && currentUser.role !== "admin") {
+      throw new Error("Unauthorized: Project access required");
+    }
+    await checkDocumentWriteAccess(
+      ctx,
+      document.projectId,
+      currentUser,
+      accessLevel,
+    );
+    await ctx.db.patch(args.documentId, {
+      visibility: args.visibility,
+      updatedAt: Date.now(),
+    });
+    return { success: true };
+  },
+});
+
+// Public documents of a Published project. Internal documents never appear here.
+export const listPublicProjectDocuments = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx: any, args) => {
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.publicationStatus !== "published") return [];
+    const docs = await ctx.db
+      .query("documents")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect();
+    return docs
+      .filter(
+        (d: any) => d.visibility === "public" && d.uploadStatus === "completed",
+      )
+      .map((d: any) => ({
+        _id: d._id,
+        fileName: d.fileName,
+        documentType: d.documentType,
+        mimeType: d.mimeType,
+        fileSize: d.fileSize,
+        uploadedAt: d.uploadedAt,
+      }));
+  },
+});
+
+// Download link for a public document. Requires a signed-in, active user.
+export const getPublicDocumentUrl = query({
+  args: { documentId: v.id("documents") },
+  handler: async (ctx: any, args) => {
+    await checkUserAuthorized(ctx);
+    const document = await ctx.db.get(args.documentId);
+    if (!document || document.visibility !== "public") {
+      throw new Error("Document not available");
+    }
+    const project = await ctx.db.get(document.projectId);
+    if (!project || project.publicationStatus !== "published") {
+      throw new Error("Document not available");
+    }
+    const downloadUrl = await ctx.storage.getUrl(document.storageId);
+    if (!downloadUrl) throw new Error("Document storage URL is unavailable");
+    return { downloadUrl, fileName: document.fileName };
+  },
 });
