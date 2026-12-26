@@ -1,74 +1,129 @@
-# Knowledge-Driven Stakeholder Analysis and Risk Intelligence for Infrastructure Planning
+# Infrastructure Stakeholder Intelligence
 
-An AI-assisted decision-support platform for infrastructure planners. It is intended to analyse project documents, process multilingual citizen feedback (English, Telugu and Kannada, including Romanized text), connect concerns to infrastructure knowledge, retrieve historical evidence, analyse mitigation coverage and prioritise concerns for administrators.
+An AI-assisted decision-support platform for infrastructure planning. The platform helps administrators analyse project documents, understand multilingual citizen feedback, connect public concerns with infrastructure knowledge, retrieve historical evidence, assess risks and prioritise infrastructure projects.
 
-It supports decisions. It does not approve or reject projects or declare legal compliance.
+It supports English, Telugu and Kannada feedback, including Romanized Telugu and Kannada.
 
-## Current status
+**Important:** This platform supports human decision-making. It does not independently approve or reject projects or determine legal compliance.
 
-**Prompt 4 – Authentication and Project Management:** Implemented ✅
-**Prompt 5 – Documents and Citizen Feedback:** Implemented ✅
-**Prompt 6 – Knowledge Graph:** Implemented ✅
-**Prompt 7 – Risk Analysis Engine:** Implemented ✅ (all defects corrected)
-**Prompt 8 – ML Service Integration:** Keyword-based classification operational ✅ (supervised ML BLOCKED - no labeled Telugu/Kannada data)
-**Prompt 9 – Testing & Hardening:** Unit tests complete (820 Convex + 163 Python tests pass) ✅
-**Prompt 10 – Documentation & Handoff:** In progress (this audit)
+## Features
 
-See `docs/INCOMPLETE.md` for detailed verification and blockers.
+- **Project Management:** Create, manage and publish infrastructure projects.
+- **Document Intelligence:** Process project documents and extract relevant evidence.
+- **Multilingual Citizen Feedback:** Collect and analyse English, Telugu and Kannada feedback, including Romanized text.
+- **Knowledge Graph:** Connect projects, evidence, stakeholders and concerns.
+- **Historical Evidence:** Retrieve relevant historical infrastructure records.
+- **Risk Intelligence:** Assess risks, evidence and mitigation coverage.
+- **Project Prioritisation:** Help administrators compare and prioritise projects.
+- **Role-Based Access:** Provide separate workflows for citizens and authorised officials.
 
-## Technology stack
+## Technology Stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui |
-| Application backend | Next.js Route Handlers |
-| Database and backend platform | Convex |
-| ML service | Python, PyTorch, Hugging Face Transformers, FastAPI |
-| Models (later phases) | `google-bert/bert-base-multilingual-cased`, `FacebookAI/xlm-roberta-base` |
-| Tooling | Bun, Biome, Git, GitHub |
+| Frontend | Next.js App Router, React, TypeScript |
+| UI | Tailwind CSS, shadcn/ui |
+| Backend and database | Convex |
+| Authentication | Better Auth |
+| ML service | Python, FastAPI, PyTorch |
+| NLP models | mBERT, XLM-R and supporting models |
+| Tooling | Bun, Biome, Git |
 
-## Quick start
+## Getting Started
 
-Full instructions are in `docs/SETUP_GUIDE.md`. Exact verified versions are in `docs/ENVIRONMENT_VERSIONS.md`.
+### Prerequisites
 
-Frontend (project root):
+- Bun
+- Node.js (compatible with the installed Next.js version)
+- Python
+- A Convex account and development deployment
 
-```powershell
-bun install
-bun dev
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Devendrap-bms/infrastructure-stakeholder-intelligence.git
+cd infrastructure-stakeholder-intelligence
 ```
 
-Convex (second terminal, project root):
+### 2. Install frontend dependencies
 
-```powershell
+```bash
+bun install
+```
+
+### 3. Configure environment variables
+
+Copy `.env.example` to `.env.local` and configure the required Convex and authentication environment variables.
+
+Never commit `.env.local` or expose secrets.
+
+### 4. Start Convex
+
+```bash
 bunx convex dev
 ```
 
-ML service (third terminal, `ml-service` folder, virtual environment active):
+### 5. Start the frontend
 
-```powershell
+```bash
+bun dev
+```
+
+### 6. Start the ML service
+
+In a separate terminal:
+
+```bash
+cd ml-service
+python -m venv .venv
+```
+
+Activate the virtual environment and install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Start FastAPI:
+
+```bash
 python -m uvicorn app.main:app --reload
 ```
 
-## Documentation
+The ML service also requires its configured pretrained model assets. Model weights must be provisioned separately and are not included in this Git repository.
 
-Core documentation:
+## Project Structure
 
-- `CLAUDE.md`: Development instructions, stack, commands
-- `README.md`: This file - project overview and quick start
+```text
+infrastructure-stakeholder-intelligence/
+├── convex/                  # Backend functions and database schema
+├── ml-service/              # Python ML and NLP service
+├── public/                  # Static assets
+├── src/
+│   ├── app/                 # Next.js routes and pages
+│   ├── components/          # UI components
+│   ├── hooks/               # React hooks
+│   └── lib/                 # Shared utilities
+├── .env.example
+├── package.json
+└── README.md
+```
 
-Phase documentation:
+## Branching Strategy
 
-- `docs/IMPLEMENTATION_ROADMAP.md`: Complete phases, MVP scope, dependencies
-- `docs/TEAM_TASK_ASSIGNMENTS.md`: Three developers' responsibilities, task breakdown
-- `docs/SHARED_CONTRACTS.md`: API contracts, data structures, integration patterns
-- `docs/DEVELOPMENT_PROGRESS.md`: Ongoing progress tracking by phase
-- `docs/DECISION_LOG.md`: Architectural decisions, unresolved questions, blockers
-- `docs/PROGRESS.md`: Phase 0 verification record
-- `docs/SETUP_GUIDE.md`: Environment setup for team members
-- `docs/ENVIRONMENT_VERSIONS.md`: Verified tool and package versions
-- `docs/REPOSITORY_STRUCTURE.md`: Folder layout
+- `main` — Integrated application and release-ready code.
+- `develop` — Development integration branch.
+- Feature branches — Individual development tasks and changes.
 
-## Branches
+Changes are integrated through pull requests.
 
-`main` is reserved for the final integrated application. Work is integrated into `develop` through Pull Requests.
+## Important Notes
+
+- Configure all required environment variables before deployment.
+- Provision ML model weights separately.
+- Historical evidence and AI-generated assessments should be reviewed by authorised personnel.
+- Do not commit credentials, private datasets or model weights.
+
+## License
+
+Add the project's applicable license before distributing or reusing this software.

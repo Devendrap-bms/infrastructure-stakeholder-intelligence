@@ -49,3 +49,21 @@ next-env.d.ts
 
 # Local dataset backups
 /ml-service/data/classification/english/backup/
+# Release branch: exclude internal project documentation and tooling
+.claude/
+docs/
+memory/
+design-system/
+CLAUDE.md
+AGENTS.md
+
+# Keep README files, exclude other Markdown documentation
+*.md
+!README.md
+!**/README.md
+
+# Local pretrained model assets
+/ml-service/pretrained/
+
+# Local research data and Convex snapshots
+/research-visualizations/
