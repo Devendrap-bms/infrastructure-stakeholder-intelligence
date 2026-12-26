@@ -1,0 +1,1038 @@
+{
+  "generated_at": "2026-12-18T17:10:55.418428+00:00",
+  "local_classification_audit": {
+    "train": {
+      "exists": true,
+      "count": 6650,
+      "categories": {
+        "technical": 1400,
+        "financial": 1050,
+        "social": 3150,
+        "environmental": 350,
+        "legal": 700
+      },
+      "sources": {
+        "synthetic_template_generated": 6650
+      },
+      "duplicate_texts": 0
+    },
+    "val": {
+      "exists": true,
+      "count": 1425,
+      "categories": {
+        "technical": 300,
+        "financial": 225,
+        "social": 675,
+        "environmental": 75,
+        "legal": 150
+      },
+      "sources": {
+        "synthetic_template_generated": 1425
+      },
+      "duplicate_texts": 0
+    },
+    "test": {
+      "exists": true,
+      "count": 1425,
+      "categories": {
+        "technical": 300,
+        "financial": 225,
+        "social": 675,
+        "environmental": 75,
+        "legal": 150
+      },
+      "sources": {
+        "synthetic_template_generated": 1425
+      },
+      "duplicate_texts": 0
+    }
+  },
+  "datasets": [
+    {
+      "id": 1,
+      "name": "MASSIVE 1.1",
+      "official_url": "https://huggingface.co/datasets/AmazonScience/massive",
+      "version_or_commit": "ff6bd8e4b27c3543e4f8fe2108f32bb95a6f8740",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "CITATION.cff",
+        "LICENSE",
+        "README.md",
+        "massive.py",
+        "test_massive.py"
+      ],
+      "actual_record_count": {},
+      "actual_text_fields": [
+        "utt"
+      ],
+      "actual_annotation_fields": [
+        "intent",
+        "scenario",
+        "slot_method",
+        "judgments"
+      ],
+      "supported_languages": [
+        "en-US",
+        "te-IN",
+        "kn-IN (and 48 others)"
+      ],
+      "supported_scripts": [
+        "Latin",
+        "Telugu",
+        "Kannada"
+      ],
+      "native_vs_romanized_coverage": "Native script only for te-IN and kn-IN; Latin for en-US. No Romanized te-Latn/kn-Latn.",
+      "label_distribution": "60 voice-assistant intents across 18 scenarios (general NLU, not infrastructure risk).",
+      "splits_available": [
+        "train",
+        "validation",
+        "test"
+      ],
+      "duplicate_records": "Not computed on full 51-locale corpus; splits provided upstream.",
+      "missing_or_malformed_records": "None observed in sample rows.",
+      "domain_relevance": "Low for infrastructure categories (smart-home/voice-assistant intents); useful for multilingual NLU representation.",
+      "license_and_commercial_restrictions": "['cc-by-4.0']",
+      "data_provenance": "Amazon Science MASSIVE 1.1 (SLURP localized by professional translators).",
+      "recommended_use": "Multilingual intent/representation experiments only; do not map voice-assistant intents to infrastructure risk.",
+      "approval_status": "APPROVED_FOR_LANGUAGE_ADAPTATION",
+      "inspection_error": null,
+      "sample_columns": []
+    },
+    {
+      "id": 2,
+      "name": "IndicSentiment",
+      "official_url": "https://huggingface.co/datasets/mteb/IndicSentiment",
+      "version_or_commit": "3032ed80f03ebe10025ee43643bb54d77ae7a901",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "test/as.jsonl.gz",
+        "test/bd.jsonl.gz",
+        "test/bn.jsonl.gz",
+        "test/gu.jsonl.gz",
+        "test/hi.jsonl.gz",
+        "test/kn.jsonl.gz",
+        "test/ml.jsonl.gz",
+        "test/mr.jsonl.gz",
+        "test/or.jsonl.gz",
+        "test/pa.jsonl.gz",
+        "test/ta.jsonl.gz",
+        "test/te.jsonl.gz",
+        "test/ur.jsonl.gz",
+        "train/as.jsonl.gz",
+        "train/bd.jsonl.gz",
+        "train/bn.jsonl.gz",
+        "train/gu.jsonl.gz",
+        "train/hi.jsonl.gz",
+        "train/kn.jsonl.gz",
+        "train/ml.jsonl.gz",
+        "train/mr.jsonl.gz",
+        "train/or.jsonl.gz",
+        "train/pa.jsonl.gz",
+        "train/ta.jsonl.gz",
+        "train/te.jsonl.gz",
+        "train/ur.jsonl.gz"
+      ],
+      "actual_record_count": {
+        "kn": {
+          "test": null,
+          "train": null
+        },
+        "te": {
+          "test": null,
+          "train": null
+        }
+      },
+      "actual_text_fields": [
+        "INDIC REVIEW",
+        "ENGLISH REVIEW"
+      ],
+      "actual_annotation_fields": [
+        "LABEL"
+      ],
+      "supported_languages": [
+        "te",
+        "kn",
+        "en (and other Indic languages)"
+      ],
+      "supported_scripts": [
+        "Telugu",
+        "Kannada",
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "Native script only for te and kn; no Romanized te-Latn/kn-Latn.",
+      "label_distribution": "Binary sentiment (Positive / Negative).",
+      "splits_available": [
+        "test",
+        "train"
+      ],
+      "duplicate_records": "Not computed on un-downloaded full split.",
+      "missing_or_malformed_records": "None observed in sample rows.",
+      "domain_relevance": "Low (product reviews sentiment). Sentiment != urgency or infrastructure risk.",
+      "license_and_commercial_restrictions": "cc0-1.0",
+      "data_provenance": "AI4Bharat IndicSentiment via MTEB.",
+      "recommended_use": "Auxiliary sentiment/representation experiments only; never treat sentiment as urgency.",
+      "approval_status": "APPROVED_FOR_LANGUAGE_ADAPTATION",
+      "inspection_error": null,
+      "sample_columns": [
+        "GENERIC CATEGORIES",
+        "CATEGORY",
+        "SUB-CATEGORY",
+        "PRODUCT",
+        "BRAND",
+        "ASPECTS",
+        "ASPECT COMBO",
+        "ENGLISH REVIEW",
+        "LABEL",
+        "INDIC REVIEW",
+        "lang"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Telugu Sentiment",
+      "official_url": "https://huggingface.co/datasets/mounikaiiith/Telugu_Sentiment",
+      "version_or_commit": "744560c8cc5c139714873fc4c4c418ddfc76ade7",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "Sentiment_test.csv",
+        "Sentiment_train.csv",
+        "Sentiment_valid .csv"
+      ],
+      "actual_record_count": {
+        "default": {
+          "train": null,
+          "validation": null,
+          "test": null
+        }
+      },
+      "actual_text_fields": [
+        "Unnamed: 0",
+        "Sentence",
+        "Sentiment"
+      ],
+      "actual_annotation_fields": [
+        "Sentiment"
+      ],
+      "supported_languages": [
+        "te"
+      ],
+      "supported_scripts": [
+        "Telugu"
+      ],
+      "native_vs_romanized_coverage": "Native Telugu script.",
+      "label_distribution": "Positive / Negative / Neutral (verify on download).",
+      "splits_available": [
+        "train",
+        "validation",
+        "test"
+      ],
+      "duplicate_records": "Pending full download check.",
+      "missing_or_malformed_records": "None observed in API metadata.",
+      "domain_relevance": "Low (general Telugu sentiment, not infrastructure).",
+      "license_and_commercial_restrictions": "cc-by-4.0",
+      "data_provenance": "IIIT-H Telugu Sentiment.",
+      "recommended_use": "Auxiliary Telugu representation/sentiment experiments only.",
+      "approval_status": "APPROVED_FOR_LANGUAGE_ADAPTATION",
+      "inspection_error": null,
+      "sample_columns": [
+        "Unnamed: 0",
+        "Sentence",
+        "Sentiment"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Telugu Andhra Jyoti News Classification",
+      "official_url": "https://huggingface.co/datasets/mteb/TeluguAndhraJyotiNewsClassification",
+      "version_or_commit": "471a508ce4aa443ffb145173a2a6c29206be2d5b",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "data/test-00000-of-00001.parquet",
+        "data/train-00000-of-00001.parquet"
+      ],
+      "actual_record_count": {
+        "default": {
+          "train": null,
+          "test": null
+        }
+      },
+      "actual_text_fields": [
+        "text"
+      ],
+      "actual_annotation_fields": [
+        "label",
+        "label_text"
+      ],
+      "supported_languages": [
+        "te"
+      ],
+      "supported_scripts": [
+        "Telugu"
+      ],
+      "native_vs_romanized_coverage": "100% native Telugu script.",
+      "label_distribution": "News topic categories (business, editorial, entertainment, nation, sports).",
+      "splits_available": [
+        "train",
+        "test"
+      ],
+      "duplicate_records": "Pending full check.",
+      "missing_or_malformed_records": "None observed in sample.",
+      "domain_relevance": "Low-Medium (news topics, useful for native Telugu language adaptation & topic classification).",
+      "license_and_commercial_restrictions": "mit",
+      "data_provenance": "Andhra Jyoti Telugu news via MTEB.",
+      "recommended_use": "Telugu topic-classification & language adaptation; not infrastructure risk.",
+      "approval_status": "APPROVED_FOR_LANGUAGE_ADAPTATION",
+      "inspection_error": null,
+      "sample_columns": [
+        "text",
+        "label"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Kannada News Classification",
+      "official_url": "https://huggingface.co/datasets/gaurvar/kannada_news",
+      "version_or_commit": "e690c78d74b56f26d3309acb89f496e573a42349",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "kannada_news.py"
+      ],
+      "actual_record_count": {},
+      "actual_text_fields": [
+        "headline"
+      ],
+      "actual_annotation_fields": [
+        "label"
+      ],
+      "supported_languages": [
+        "kn"
+      ],
+      "supported_scripts": [
+        "Kannada"
+      ],
+      "native_vs_romanized_coverage": "Native Kannada script.",
+      "label_distribution": "Kannada news categories.",
+      "splits_available": [],
+      "duplicate_records": "Pending full check.",
+      "missing_or_malformed_records": "None observed in metadata.",
+      "domain_relevance": "Low-Medium (Kannada news headlines).",
+      "license_and_commercial_restrictions": "['cc-by-sa-4.0']",
+      "data_provenance": "gaurvar/kannada_news on HuggingFace.",
+      "recommended_use": "Auxiliary Kannada classification & language adaptation (CC BY-SA 4.0 share-alike).",
+      "approval_status": "APPROVED_FOR_LANGUAGE_ADAPTATION",
+      "inspection_error": null,
+      "sample_columns": []
+    },
+    {
+      "id": 6,
+      "name": "Aksharantar — AI4Bharat",
+      "official_url": "https://huggingface.co/datasets/ai4bharat/Aksharantar",
+      "version_or_commit": "e418c1fc928d9f5393af33268472cf20c1891be8",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "asm.zip",
+        "ben.zip",
+        "brx.zip",
+        "doi.zip",
+        "guj.zip",
+        "hin.zip",
+        "kan.zip",
+        "kas.zip",
+        "kok.zip",
+        "mai.zip",
+        "mal.zip",
+        "mar.zip",
+        "mni.zip",
+        "nep.zip",
+        "ori.zip",
+        "pan.zip",
+        "san.zip",
+        "sid.zip",
+        "tam.zip",
+        "tel.zip",
+        "urd.zip"
+      ],
+      "actual_record_count": {},
+      "actual_text_fields": [
+        "native word",
+        "english word"
+      ],
+      "actual_annotation_fields": [
+        "source"
+      ],
+      "supported_languages": [
+        "te",
+        "kn (word-level transliteration pairs)"
+      ],
+      "supported_scripts": [
+        "Telugu",
+        "Kannada",
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "Parallel native-word <-> Romanized-word pairs.",
+      "label_distribution": "N/A (transliteration lexicon).",
+      "splits_available": [
+        "train",
+        "validation",
+        "test"
+      ],
+      "duplicate_records": "N/A",
+      "missing_or_malformed_records": "None observed in metadata.",
+      "domain_relevance": "High for Romanized Telugu/Kannada normalization and transliteration; NOT sentence-level feedback.",
+      "license_and_commercial_restrictions": "cc",
+      "data_provenance": "AI4Bharat Aksharantar.",
+      "recommended_use": "Word-level native-to-Roman transliteration and Romanized text normalization.",
+      "approval_status": "APPROVED_FOR_TRANSLITERATION",
+      "inspection_error": null,
+      "sample_columns": []
+    },
+    {
+      "id": 7,
+      "name": "Dakshina — Google Research",
+      "official_url": "https://github.com/google-research-datasets/dakshina",
+      "version_or_commit": "v1.0",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        "dakshina_dataset_v1.0.tar (te/, kn/ lexicons, romanized/, native_script_wikipedia/)"
+      ],
+      "actual_record_count": "Tarball (~1.2GB); contains te/ and kn/ lexicons & Wikipedia sentences.",
+      "actual_text_fields": [
+        "native script",
+        "romanized text"
+      ],
+      "actual_annotation_fields": [
+        "transliteration pairs"
+      ],
+      "supported_languages": [
+        "te",
+        "kn"
+      ],
+      "supported_scripts": [
+        "Telugu",
+        "Kannada",
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "Sentence-level and lexicon-level native <-> Romanized pairs.",
+      "label_distribution": "N/A (transliteration).",
+      "splits_available": [
+        "train",
+        "dev",
+        "test"
+      ],
+      "duplicate_records": "Not downloaded in full (tarball).",
+      "missing_or_malformed_records": "N/A",
+      "domain_relevance": "High for Romanized Telugu/Kannada normalization and LID.",
+      "license_and_commercial_restrictions": "CC BY-SA 4.0 (requires attribution & share-alike).",
+      "data_provenance": "Google Research Dakshina v1.0.",
+      "recommended_use": "Transliteration, Romanized normalization, script robustness.",
+      "approval_status": "APPROVED_FOR_TRANSLITERATION",
+      "inspection_error": null
+    },
+    {
+      "id": 8,
+      "name": "Telugu Romanized CulturaX",
+      "official_url": "https://huggingface.co/datasets/Telugu-LLM-Labs/uonlp_culturaX_telugu_romanized_100k",
+      "version_or_commit": "32aeecd53a5518c2d30348d1be59210eb39bf67e",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "uonlp_culturaX_telugu_romanized_100k.csv"
+      ],
+      "actual_record_count": {
+        "default": {
+          "train": null
+        }
+      },
+      "actual_text_fields": [
+        "text",
+        "text_romanized_azure"
+      ],
+      "actual_annotation_fields": [],
+      "supported_languages": [
+        "te",
+        "te-Latn (Azure machine-romanized)"
+      ],
+      "supported_scripts": [
+        "Telugu",
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "Parallel native Telugu and Azure-romanized Telugu.",
+      "label_distribution": "Unlabelled web corpus.",
+      "splits_available": [
+        "train"
+      ],
+      "duplicate_records": "Pending full quality check.",
+      "missing_or_malformed_records": "Card has minimal docs; machine-romanized web text may contain noise.",
+      "domain_relevance": "Medium for te-Latn language adaptation and LID, requires manual quality check.",
+      "license_and_commercial_restrictions": "mit",
+      "data_provenance": "Telugu-LLM-Labs / CulturaX + Azure transliteration.",
+      "recommended_use": "Requires manual validation of Azure transliteration quality before use.",
+      "approval_status": "REQUIRES_MANUAL_VALIDATION",
+      "inspection_error": null,
+      "sample_previews": [
+        {
+          "text_preview": "ఆర్ఆర్ఆర్ విడుదలకు బ్రేక్ .... రాజమౌళి ఫైర్..!\nTop Storiesట్రెండింగ్సినిమా\nఆర్ఆర్ఆర్ విడుదలకు బ్రేక్ …. రాజమౌళి ఫైర్..!\n",
+          "romanized_preview": "rrr vidudalaku break .... Rajamouli fire..!\nTop Storiestrendingsinima\nrrr vidudalaku break .... Rajamouli fire..!\nRajamo"
+        },
+        {
+          "text_preview": "సాంబార్ గిన్నెలో పడి చిన్నారి మృతి.. బర్త్ డే వేడుకలో తీరని విషాదం - Crime Mirror\nHome/Andhra Pradesh/సాంబార్ గిన్నెలో ప",
+          "romanized_preview": "sambar ginnelo padi chinnari mriti.. Birth day vedukalo tirani vishadam - Crime Mirror\nHome/Andhra Pradesh/sambar ginnel"
+        },
+        {
+          "text_preview": "మానవుడే... మహనీయుడు! | Prajasakti\nFeb 28,2021 06:45\nనిత్యజీవితంలో మనిషికి అనేక సమస్యలు ఎదురవుతుంటాయి. ఏదీ మనం కోరుకున్న ",
+          "romanized_preview": "manavude... Mahaniyudu! | Prajasakti\nFeb 28,2021 06:45\nnityajeevitamlo manishiki aneka samasyalu eduravutuntayi. Edi man"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Telugu Romanized Colloquial Dataset",
+      "official_url": "https://huggingface.co/datasets/anithasoma/refined_en_te",
+      "version_or_commit": "f85b90baccc3a1757da11b0d393df8641a707fcf",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "dataset_card.yaml",
+        "updated_dataset.json"
+      ],
+      "actual_record_count": {
+        "default": {
+          "train": null
+        }
+      },
+      "actual_text_fields": [
+        "English Text",
+        "Colloquial Text",
+        "Language",
+        "Telugu(pure)"
+      ],
+      "actual_annotation_fields": [
+        "Language"
+      ],
+      "supported_languages": [
+        "en",
+        "te",
+        "te-Latn"
+      ],
+      "supported_scripts": [
+        "Latin",
+        "Telugu"
+      ],
+      "native_vs_romanized_coverage": "Colloquial Romanized Telugu + native Telugu + English.",
+      "label_distribution": "Unlabelled for infrastructure.",
+      "splits_available": [
+        "train"
+      ],
+      "duplicate_records": "Pending full check.",
+      "missing_or_malformed_records": "None observed in metadata.",
+      "domain_relevance": "Low-Medium (colloquial Romanized Telugu representation / LID).",
+      "license_and_commercial_restrictions": "apache-2.0",
+      "data_provenance": "anithasoma/refined_en_te on HuggingFace.",
+      "recommended_use": "Supplementary Romanized Telugu LID/transliteration resource after validation.",
+      "approval_status": "APPROVED_FOR_TRANSLITERATION",
+      "inspection_error": null,
+      "sample_columns": [
+        "English Text",
+        "Colloquial Text",
+        "Language",
+        "Telugu(pure)"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "DravidianCodeMix 2020",
+      "official_url": "https://zenodo.org/record/4750858",
+      "version_or_commit": "4750858",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        "See Zenodo record 4750858"
+      ],
+      "actual_record_count": "See Zenodo archive (Kannada-English, Tamil-English, Malayalam-English YouTube comments).",
+      "actual_text_fields": [
+        "text"
+      ],
+      "actual_annotation_fields": [
+        "sentiment",
+        "offensive_language"
+      ],
+      "supported_languages": [
+        "kn-en (code-mixed)"
+      ],
+      "supported_scripts": [
+        "Latin",
+        "Kannada",
+        "mixed"
+      ],
+      "native_vs_romanized_coverage": "Code-mixed Romanized Kannada + English.",
+      "label_distribution": "Sentiment + offensive language labels.",
+      "splits_available": [
+        "train",
+        "dev",
+        "test"
+      ],
+      "duplicate_records": "Pending archive download.",
+      "missing_or_malformed_records": "None observed at API level.",
+      "domain_relevance": "Low-Medium (informal Romanized Kannada-English text for LID/adaptation).",
+      "license_and_commercial_restrictions": "CC BY 4.0 (verify per Zenodo metadata).",
+      "data_provenance": "DravidianCodeMix 2020 (Chakravarthi et al.).",
+      "recommended_use": "Informal Kannada-English language adaptation and LID; not infrastructure categories.",
+      "approval_status": "APPROVED_FOR_LANGUAGE_ADAPTATION",
+      "inspection_error": null
+    },
+    {
+      "id": 11,
+      "name": "DravidianCodeMix 2021",
+      "official_url": "https://github.com/dravidian-codemix/2021",
+      "version_or_commit": "main",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        "GitHub repo contents"
+      ],
+      "actual_record_count": "Requires inspection of archive files to deduplicate against 2020.",
+      "actual_text_fields": [
+        "text"
+      ],
+      "actual_annotation_fields": [
+        "sentiment",
+        "offensive"
+      ],
+      "supported_languages": [
+        "kn-en"
+      ],
+      "supported_scripts": [
+        "Latin",
+        "Kannada"
+      ],
+      "native_vs_romanized_coverage": "Code-mixed Kannada-English.",
+      "label_distribution": "Sentiment / offensive.",
+      "splits_available": [
+        "train",
+        "dev",
+        "test"
+      ],
+      "duplicate_records": "Known overlap risk with DravidianCodeMix 2020.",
+      "missing_or_malformed_records": "N/A",
+      "domain_relevance": "Low-Medium (informal code-mixed Kannada).",
+      "license_and_commercial_restrictions": "Verify repo license.",
+      "data_provenance": "DravidianCodeMix 2021.",
+      "recommended_use": "Requires deduplication against 2020 before use.",
+      "approval_status": "REQUIRES_MANUAL_VALIDATION",
+      "inspection_error": null
+    },
+    {
+      "id": 12,
+      "name": "BBMP Citizen Grievances",
+      "official_url": "https://github.com/Vonter/bbmp-citizen-grievances",
+      "version_or_commit": "main (local copy in ml-service/data/raw/gov/bbmp-citizen-grievances)",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        "citizen-grievances.parquet",
+        "citizen-grievances.csv.gz",
+        "DATA.md"
+      ],
+      "actual_record_count": "Structured grievance records (metadata/categories/wards/dates).",
+      "actual_text_fields": [
+        "Category",
+        "Sub Category (controlled categories; no free-text citizen descriptions)"
+      ],
+      "actual_annotation_fields": [
+        "Grievance Category",
+        "Sub Category",
+        "Ward",
+        "Grievance Status",
+        "Grievance Date"
+      ],
+      "supported_languages": [
+        "en (structured)"
+      ],
+      "supported_scripts": [
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "English structured labels only.",
+      "label_distribution": "Municipal civic grievance categories.",
+      "splits_available": [
+        "full table (no ML split)"
+      ],
+      "duplicate_records": "N/A",
+      "missing_or_malformed_records": "No free-text citizen descriptions.",
+      "domain_relevance": "High for infrastructure taxonomy mapping & demand patterns; NOT free-text training data.",
+      "license_and_commercial_restrictions": "ODbL 1.0 (attribution & share-alike).",
+      "data_provenance": "BBMP Sahaaya via Vonter/bbmp-citizen-grievances.",
+      "recommended_use": "Infrastructure category taxonomy reference & ward-level demand analysis.",
+      "approval_status": "APPROVED_FOR_DOMAIN_REFERENCE",
+      "inspection_error": null
+    },
+    {
+      "id": 13,
+      "name": "BBMP Grievances — OpenCity",
+      "official_url": "https://data.opencity.in/dataset/bbmp-grievances-data",
+      "version_or_commit": "CKAN package",
+      "download_accessible": false,
+      "actual_downloadable_files": [
+        "CKAN resources (yearly CSVs)"
+      ],
+      "actual_record_count": "Structured BBMP grievance CSVs.",
+      "actual_text_fields": [
+        "Category / Sub-category (structured)"
+      ],
+      "actual_annotation_fields": [
+        "Ward",
+        "Category",
+        "Status",
+        "Dates"
+      ],
+      "supported_languages": [
+        "en"
+      ],
+      "supported_scripts": [
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "English structured only.",
+      "label_distribution": "Municipal categories.",
+      "splits_available": [
+        "yearly files"
+      ],
+      "duplicate_records": "Overlaps with Vonter/bbmp-citizen-grievances.",
+      "missing_or_malformed_records": "N/A",
+      "domain_relevance": "High for domain reference; overlaps with #12.",
+      "license_and_commercial_restrictions": "OpenCity / ODbL (verify resource license).",
+      "data_provenance": "OpenCity.in BBMP Grievances.",
+      "recommended_use": "Domain reference only; do not combine duplicates with #12.",
+      "approval_status": "APPROVED_FOR_DOMAIN_REFERENCE",
+      "inspection_error": "HTTP 403"
+    },
+    {
+      "id": 14,
+      "name": "NYC 311 Service Requests",
+      "official_url": "https://data.cityofnewyork.us/Social-Services/311-Service-Requests-from-2020-to-Present/erm2-nwe9",
+      "version_or_commit": "live Socrata API (erm2-nwe9)",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        "Socrata JSON/CSV API"
+      ],
+      "actual_record_count": "Millions of live municipal service requests.",
+      "actual_text_fields": [
+        "complaint_type",
+        "descriptor",
+        "resolution_description"
+      ],
+      "actual_annotation_fields": [
+        "complaint_type",
+        "descriptor",
+        "agency",
+        "status",
+        "borough"
+      ],
+      "supported_languages": [
+        "en"
+      ],
+      "supported_scripts": [
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "English controlled categories & descriptors.",
+      "label_distribution": "Civic complaint types (Noise, Water System, Street Condition, etc.).",
+      "splits_available": [
+        "streaming / API"
+      ],
+      "duplicate_records": "N/A",
+      "missing_or_malformed_records": "Some optional fields null.",
+      "domain_relevance": "High for civic complaint taxonomy & structured category-to-12-class mapping.",
+      "license_and_commercial_restrictions": "NYC Open Data Terms of Use (Public Domain / unrestricted).",
+      "data_provenance": "NYC 311 Open Data.",
+      "recommended_use": "Complaint taxonomy mapping and structured English civic complaint reference.",
+      "approval_status": "APPROVED_FOR_DOMAIN_REFERENCE",
+      "inspection_error": null,
+      "sample_columns": []
+    },
+    {
+      "id": 15,
+      "name": "CrisisMMD",
+      "official_url": "https://huggingface.co/datasets/QCRI/CrisisMMD",
+      "version_or_commit": "10a5626ba112ab9c50369c473a2062bcf205d708",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "damage/dev.json",
+        "damage/test.json",
+        "damage/train.json",
+        "data_image/california_wildfires/10_10_2017/917791044158185473_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917791130590183424_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917791291823591425_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917791291823591425_1.jpg",
+        "data_image/california_wildfires/10_10_2017/917792092100988929_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917792147700465664_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917792930315821057_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917793137925459968_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917793137925459968_1.jpg",
+        "data_image/california_wildfires/10_10_2017/917793137925459968_2.jpg",
+        "data_image/california_wildfires/10_10_2017/917793158251077632_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917793736918216706_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917793881533571073_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917794024173563904_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917794232160661505_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917794360581869569_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917794580728295424_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917794892113498113_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917795098523512962_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917795236595863552_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917796280377602048_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917796307191951360_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917796883610820608_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917796940900982786_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917797601763889160_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917797763282214913_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917800657796595715_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917803185317859329_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917803284936589313_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917803905681121280_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917804456422473734_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917804481970102272_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917804966823129093_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917805148600012800_0.jpg",
+        "data_image/california_wildfires/10_10_2017/917805494504443904_0.jpg"
+      ],
+      "actual_record_count": {
+        "damage": {
+          "train": null,
+          "dev": null,
+          "test": null
+        },
+        "humanitarian": {
+          "train": null,
+          "dev": null,
+          "test": null
+        },
+        "informative": {
+          "train": null,
+          "dev": null,
+          "test": null
+        }
+      },
+      "actual_text_fields": [
+        "tweet_text"
+      ],
+      "actual_annotation_fields": [
+        "damage_severity",
+        "humanitarian_label",
+        "informative"
+      ],
+      "supported_languages": [
+        "en"
+      ],
+      "supported_scripts": [
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "English only.",
+      "label_distribution": "Damage severity (severe_damage, mild_damage, little_or_no_damage) + humanitarian.",
+      "splits_available": [
+        "train",
+        "dev",
+        "test"
+      ],
+      "duplicate_records": "Pending full check.",
+      "missing_or_malformed_records": "Multimodal (tweet + image).",
+      "domain_relevance": "Medium (disaster damage/urgency, English tweets).",
+      "license_and_commercial_restrictions": "CC BY-NC-SA 4.0 (NON-COMMERCIAL! Keep out of commercial/unrestricted training).",
+      "data_provenance": "QCRI CrisisMMD.",
+      "recommended_use": "Requires license review; excluded from unrestricted commercial training pipeline due to CC BY-NC-SA 4.0.",
+      "approval_status": "REQUIRES_LICENSE_REVIEW",
+      "inspection_error": null
+    },
+    {
+      "id": 16,
+      "name": "HumAID",
+      "official_url": "https://crisisnlp.qcri.org/humaid_dataset",
+      "version_or_commit": "website",
+      "download_accessible": false,
+      "actual_downloadable_files": [
+        "CrisisNLP HumAID release (tweet IDs / request-gated collections)"
+      ],
+      "actual_record_count": "Reported 47,868 annotated tweets across 19 disasters (v1).",
+      "actual_text_fields": [
+        "tweet_text (subject to Twitter rehydration / request)"
+      ],
+      "actual_annotation_fields": [
+        "class_label (infrastructure_and_utility_damage, requests_or_urgent_needs, etc.)"
+      ],
+      "supported_languages": [
+        "en"
+      ],
+      "supported_scripts": [
+        "Latin"
+      ],
+      "native_vs_romanized_coverage": "English only.",
+      "label_distribution": "10 humanitarian classes.",
+      "splits_available": [
+        "train",
+        "dev",
+        "test"
+      ],
+      "duplicate_records": "N/A",
+      "missing_or_malformed_records": "Tweet IDs / request-gated.",
+      "domain_relevance": "Medium (disaster urgency, not ordinary infrastructure severity).",
+      "license_and_commercial_restrictions": "QCRI CrisisNLP terms (non-commercial / research).",
+      "data_provenance": "QCRI HumAID.",
+      "recommended_use": "License/rehydration gated; keep out of unrestricted training.",
+      "approval_status": "REQUIRES_LICENSE_REVIEW",
+      "inspection_error": "ConnectError: [Errno 11001] getaddrinfo failed"
+    },
+    {
+      "id": 17,
+      "name": "Multilingual Disaster Response Messages",
+      "official_url": "https://www.kaggle.com/datasets/landlord/multilingual-disaster-response-messages",
+      "version_or_commit": "unknown",
+      "download_accessible": false,
+      "actual_downloadable_files": [],
+      "actual_record_count": "Unverified (Kaggle authentication / anti-bot gated).",
+      "actual_text_fields": [],
+      "actual_annotation_fields": [],
+      "supported_languages": [
+        "Unverified"
+      ],
+      "supported_scripts": [
+        "Unverified"
+      ],
+      "native_vs_romanized_coverage": "Unverified.",
+      "label_distribution": "Unverified.",
+      "splits_available": [],
+      "duplicate_records": "Unverified.",
+      "missing_or_malformed_records": "Cannot verify without Kaggle auth.",
+      "domain_relevance": "Unverified provenance.",
+      "license_and_commercial_restrictions": "Unverified.",
+      "data_provenance": "Kaggle user 'landlord' (unverified).",
+      "recommended_use": "Rejected per policy: source/records cannot be verified without Kaggle auth.",
+      "approval_status": "REJECTED",
+      "inspection_error": "HTTP 200 (requires Kaggle auth / cannot verify raw files)"
+    },
+    {
+      "id": 18,
+      "name": "AI4Bharat IndicNLP Corpus",
+      "official_url": "https://github.com/ai4bharat/indicnlp_corpus",
+      "version_or_commit": "main",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        "GitHub repo + external corpus links (te, kn)"
+      ],
+      "actual_record_count": "Unlabelled monolingual corpora (~15.1M te, ~14.7M kn sentences).",
+      "actual_text_fields": [
+        "raw text"
+      ],
+      "actual_annotation_fields": [],
+      "supported_languages": [
+        "te",
+        "kn"
+      ],
+      "supported_scripts": [
+        "Telugu",
+        "Kannada"
+      ],
+      "native_vs_romanized_coverage": "Native script only.",
+      "label_distribution": "Unlabelled.",
+      "splits_available": [
+        "monolingual corpus"
+      ],
+      "duplicate_records": "N/A",
+      "missing_or_malformed_records": "N/A",
+      "domain_relevance": "Low for task labels; useful for language adaptation.",
+      "license_and_commercial_restrictions": "Verify per IndicNLP terms (CC0/CC-BY).",
+      "data_provenance": "AI4Bharat IndicNLP Corpus.",
+      "recommended_use": "Language adaptation only.",
+      "approval_status": "APPROVED_FOR_LANGUAGE_ADAPTATION",
+      "inspection_error": null
+    },
+    {
+      "id": 19,
+      "name": "Samanantar",
+      "official_url": "https://huggingface.co/datasets/ai4bharat/samanantar",
+      "version_or_commit": "ead34c5b22a0354d350e7dfdd6aece7df5a48f37",
+      "download_accessible": true,
+      "actual_downloadable_files": [
+        ".gitattributes",
+        "README.md",
+        "as/train-00000-of-00001.parquet",
+        "bn/train-00000-of-00005.parquet",
+        "bn/train-00001-of-00005.parquet",
+        "bn/train-00002-of-00005.parquet",
+        "bn/train-00003-of-00005.parquet",
+        "bn/train-00004-of-00005.parquet",
+        "gu/train-00000-of-00002.parquet",
+        "gu/train-00001-of-00002.parquet",
+        "hi/train-00000-of-00008.parquet",
+        "hi/train-00001-of-00008.parquet",
+        "hi/train-00002-of-00008.parquet",
+        "hi/train-00003-of-00008.parquet",
+        "hi/train-00004-of-00008.parquet",
+        "hi/train-00005-of-00008.parquet",
+        "hi/train-00006-of-00008.parquet",
+        "hi/train-00007-of-00008.parquet",
+        "kn/train-00000-of-00002.parquet",
+        "kn/train-00001-of-00002.parquet",
+        "ml/train-00000-of-00004.parquet",
+        "ml/train-00001-of-00004.parquet",
+        "ml/train-00002-of-00004.parquet",
+        "ml/train-00003-of-00004.parquet",
+        "mr/train-00000-of-00002.parquet",
+        "mr/train-00001-of-00002.parquet",
+        "or/train-00000-of-00001.parquet",
+        "pa/train-00000-of-00002.parquet",
+        "pa/train-00001-of-00002.parquet",
+        "ta/train-00000-of-00004.parquet",
+        "ta/train-00001-of-00004.parquet",
+        "ta/train-00002-of-00004.parquet",
+        "ta/train-00003-of-00004.parquet",
+        "te/train-00000-of-00003.parquet",
+        "te/train-00001-of-00003.parquet",
+        "te/train-00002-of-00003.parquet"
+      ],
+      "actual_record_count": {
+        "kn": {
+          "train": null
+        },
+        "te": {
+          "train": null
+        }
+      },
+      "actual_text_fields": [
+        "src",
+        "tgt"
+      ],
+      "actual_annotation_fields": [],
+      "supported_languages": [
+        "en-te",
+        "en-kn"
+      ],
+      "supported_scripts": [
+        "Latin",
+        "Telugu",
+        "Kannada"
+      ],
+      "native_vs_romanized_coverage": "Native Telugu/Kannada <-> English parallel sentences.",
+      "label_distribution": "Unlabelled parallel corpus.",
+      "splits_available": [
+        "train"
+      ],
+      "duplicate_records": "N/A",
+      "missing_or_malformed_records": "N/A",
+      "domain_relevance": "Medium for cross-lingual alignment.",
+      "license_and_commercial_restrictions": "HF card: ['cc-by-nc-4.0'] (CC BY-NC 4.0) vs AI4Bharat page (CC0 packaging, source not owned). Discrepancy unresolved.",
+      "data_provenance": "AI4Bharat Samanantar.",
+      "recommended_use": "Hold for license review due to CC BY-NC 4.0 vs CC0 discrepancy.",
+      "approval_status": "REQUIRES_LICENSE_REVIEW",
+      "inspection_error": null
+    }
+  ]
+}

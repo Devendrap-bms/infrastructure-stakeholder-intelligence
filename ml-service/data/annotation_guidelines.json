@@ -1,0 +1,25 @@
+{
+  "version": "1.0.0",
+  "concern_categories": {
+    "DRAINAGE_AND_FLOODING": "Stormwater drainage blockages, waterlogging, sewage overflow, urban/rural flooding.",
+    "ROADS_AND_TRANSPORTATION": "Potholes, damaged pavements, bridges, traffic signals, bus/rail/metro access.",
+    "WATER_SUPPLY": "Drinking water shortage, irregular supply, pipe leaks, contaminated supply water, irrigation canals.",
+    "ELECTRICITY_AND_UTILITIES": "Power outages, damaged poles/transformers, street lighting, utility line hazards.",
+    "ENVIRONMENTAL_POLLUTION": "Industrial/construction effluent, soil/water contamination, tree felling, ecological damage.",
+    "LAND_ACQUISITION": "Land acquisition notices, boundary disputes, compensation delays, right-of-way clearances.",
+    "REHABILITATION_AND_RESETTLEMENT": "Displacement, housing/resettlement colonies, livelihood loss, R&R entitlements.",
+    "PUBLIC_HEALTH_AND_SAFETY": "Open trenches, structural hazards, vector-borne disease risk, hospital/school safety.",
+    "CONSTRUCTION_QUALITY": "Substandard materials, cracks, incomplete restoration, engineering defects.",
+    "PROJECT_DELAYS": "Schedule slippages, stalled works, missed deadlines, contractor inactivity.",
+    "NOISE_AND_DUST_POLLUTION": "Construction noise, night-time drilling, dust emissions, air particulate nuisance.",
+    "OTHER_UNCLASSIFIED": "Submissions that do not clearly match any specific infrastructure category."
+  },
+  "urgency_levels": {
+    "CRITICAL": "Immediate life/safety hazard, active flooding entering homes, collapsed structure, live electrical hazard.",
+    "HIGH": "Severe ongoing disruption to essential services (water/power/hospital access) or recurring accident risk.",
+    "MEDIUM": "Moderate infrastructure defect or delay causing routine inconvenience without immediate danger.",
+    "LOW": "Minor maintenance request, cosmetic issue, or informational inquiry.",
+    "UNKNOWN": "Insufficient context to determine urgency; do NOT infer from negative sentiment alone."
+  },
+  "verification_policy": "Only human-reviewed records with verification_status='verified' are ground truth. External mapped or synthetic records must remain 'unverified'."
+}

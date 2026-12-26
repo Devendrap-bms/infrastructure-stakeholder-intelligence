@@ -112,7 +112,7 @@ function officialGroups(role: AppRole): NavGroup[] {
             { name: "Feedback", href: at("/feedback"), icon: MessageSquare },
             { name: "Risk analysis", href: at("/risk"), icon: ShieldAlert },
             {
-              name: "Prioritization",
+              name: "Risk & Project Prioritisation",
               href: at("/prioritization"),
               icon: Trophy,
             },
@@ -137,6 +137,11 @@ function officialGroups(role: AppRole): NavGroup[] {
               icon: MessageSquare,
             },
             { name: "Risk analysis", href: at("/risk"), icon: ShieldAlert },
+            {
+              name: "Risk & Project Prioritisation",
+              href: at("/prioritization"),
+              icon: Trophy,
+            },
             { name: "Reports", href: at("/reports"), icon: BarChart3 },
           ],
         },
@@ -174,7 +179,7 @@ function officialGroups(role: AppRole): NavGroup[] {
               icon: History,
             },
             {
-              name: "Prioritization",
+              name: "Risk & Project Prioritisation",
               href: at("/prioritization"),
               icon: Trophy,
             },
@@ -194,6 +199,11 @@ function officialGroups(role: AppRole): NavGroup[] {
               name: "Project oversight",
               href: at("/projects"),
               icon: FolderKanban,
+            },
+            {
+              name: "Risk & Project Prioritisation",
+              href: at("/prioritization"),
+              icon: Trophy,
             },
           ],
         },

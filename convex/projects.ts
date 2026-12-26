@@ -2,6 +2,12 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
+import {
+  canManageProject as canManageProjectAccess,
+  canReadProject as canReadProjectAccess,
+  isProjectMember as isProjectMemberAccess,
+  listAccessibleProjects,
+} from "./access";
 import { writeAudit } from "./audit";
 import { authComponent } from "./auth";
 import { projectDetailFields } from "./project_fields";
@@ -133,30 +139,15 @@ async function hasDepartmentScope(
 }
 
 async function isProjectMember(ctx: any, projectId: string, userId: string) {
-  return await ctx.db
-    .query("project_members")
-    .withIndex("project_user", (q: any) =>
-      q.eq("projectId", projectId).eq("userId", userId),
-    )
-    .first();
+  return await isProjectMemberAccess(ctx, projectId, userId);
 }
 
 async function canReadProject(ctx: any, user: AppUser, project: any) {
-  if (user.role === "admin" || user.role === "analyst") return true;
-  if (user.role === "citizen") {
-    return project.publicationStatus === "published";
-  }
-  if (user.role === "department_admin") {
-    return await isDepartmentAdminFor(ctx, user, project.departmentId);
-  }
-  if (!(await hasDepartmentScope(ctx, user, project.departmentId))) return false;
-  return project.ownerId === user.authId ||
-    Boolean(await isProjectMember(ctx, project._id, user.authId));
+  return await canReadProjectAccess(ctx, user, project);
 }
 
 async function canManageProject(ctx: any, user: AppUser, project: any) {
-  if (user.role === "admin") return true;
-  return user.role === "project_manager" && project.ownerId === user.authId;
+  return await canManageProjectAccess(ctx, user, project);
 }
 
 // ---- Project detail fields (optional, added for the product workflow) ----
@@ -223,20 +214,10 @@ async function assertCanChangePublication(ctx: any, user: any, project: any) {
     user.role !== "project_manager" &&
     user.role !== "department_admin"
   ) {
-    throw new Error("Unauthorized: Project manager access required");
+    throw new Error("You don't have permission to access this project");
   }
-  if (
-    user.role === "department_admin" &&
-    !(await isDepartmentAdminFor(ctx, user, project.departmentId))
-  ) {
-    throw new Error("Unauthorized: Department scope required");
-  }
-  if (
-    user.role !== "admin" &&
-    user.role !== "department_admin" &&
-    project.ownerId !== user.authId
-  ) {
-    throw new Error("Unauthorized: Project owner access required");
+  if (project.ownerId !== user.authId) {
+    throw new Error("You don't have permission to access this project");
   }
 }
 
@@ -288,31 +269,12 @@ export const listOwnedProjects = query({
   handler: async (ctx) => {
     const user = await checkUserAuthorized(ctx);
 
-    if (user.role === "citizen" || user.role === "analyst") return [];
-    if (
-      user.role === "department_admin" &&
-      !(await isDepartmentAdminFor(ctx, user, user.departmentId))
-    ) {
-      return [];
-    }
+    if (user.role === "citizen") return [];
 
-    const projects = await ctx.db
+    return await ctx.db
       .query("projects")
       .withIndex("by_owner", (q) => q.eq("ownerId", user.authId))
       .collect();
-    const permittedProjects = [];
-    for (const project of projects) {
-      if (
-        user.role === "department_admin" &&
-        project.departmentId !== user.departmentId
-      ) {
-        continue;
-      }
-      if (await hasDepartmentScope(ctx, user, project.departmentId)) {
-        permittedProjects.push(project);
-      }
-    }
-    return permittedProjects;
   },
 });
 
@@ -320,63 +282,11 @@ export const listOwnedProjects = query({
 export const listProjects = query({
   handler: async (ctx) => {
     const user = await checkUserAuthorized(ctx);
-
+    const projects = await listAccessibleProjects(ctx, user);
     if (user.role === "citizen") {
-      const published = await ctx.db
-        .query("projects")
-        .withIndex("by_publicationStatus", (q) =>
-          q.eq("publicationStatus", "published"),
-        )
-        .collect();
-      return published.map(publicProjectFields);
+      return projects.map(publicProjectFields);
     }
-
-    if (user.role === "admin" || user.role === "analyst") {
-      return await ctx.db.query("projects").collect();
-    }
-
-    if (user.role === "department_admin") {
-      if (!(await isDepartmentAdminFor(ctx, user, user.departmentId))) return [];
-      return await ctx.db
-        .query("projects")
-        .withIndex("by_department", (q) =>
-          q.eq("departmentId", user.departmentId),
-        )
-        .collect();
-    }
-
-    // Get owned projects
-    const owned = await ctx.db
-      .query("projects")
-      .withIndex("by_owner", (q) => q.eq("ownerId", user.authId))
-      .collect();
-
-    // Get projects where user is a member
-    const memberships = await ctx.db
-      .query("project_members")
-      .withIndex("user_projects", (q) => q.eq("userId", user.authId))
-      .collect();
-
-    const memberProjectIds = memberships.map((m) => m.projectId);
-
-    // Get all projects and filter by member IDs
-    const allProjects = await ctx.db.query("projects").collect();
-    const memberProjects = allProjects.filter((p) =>
-      memberProjectIds.includes(p._id),
-    );
-
-    // Combine owned and member projects
-    const projectMap = new Map();
-    for (const p of owned) projectMap.set(p._id, p);
-    for (const p of memberProjects) projectMap.set(p._id, p);
-
-    const permittedProjects = [];
-    for (const project of projectMap.values()) {
-      if (await hasDepartmentScope(ctx, user, project.departmentId)) {
-        permittedProjects.push(project);
-      }
-    }
-    return permittedProjects;
+    return projects;
   },
 });
 
@@ -396,19 +306,6 @@ export const getProject = query({
     }
 
     if (!(await canReadProject(ctx, user, project))) return null;
-
-    if (
-      user.role === "admin" ||
-      user.role === "analyst" ||
-      user.role === "department_admin"
-    ) {
-      return {
-        ...project,
-        isMember: false,
-        isOwner: false,
-        memberRole: null,
-      };
-    }
 
     if (project.ownerId === user.authId) {
       return {
@@ -837,6 +734,8 @@ export const publishProject = mutation({
       publicationStatus: "published",
       publishedAt: now,
       updatedAt: now,
+      initialRiskAnalysisStatus: "pending",
+      initialRiskAnalysisUpdatedAt: now,
     });
     await writeAudit(
       ctx,
@@ -845,6 +744,13 @@ export const publishProject = mutation({
       "project",
       args.projectId,
       "Project published",
+    );
+
+    // Trigger initial risk analysis workflow per Workstream A
+    await ctx.scheduler.runAfter(
+      0,
+      internal.riskInternal.runInitialRiskAnalysis,
+      { projectId: args.projectId },
     );
 
     return { success: true };
@@ -935,10 +841,9 @@ export const getProjectActivity = query({
     const user = await checkUserAuthorized(ctx);
     const project = await ctx.db.get(args.projectId);
     if (!project) throw new Error("Project not found");
-    await assertCanChangePublication(ctx, user, project).catch(async () => {
-      if (user.role !== "analyst")
-        throw new Error("Unauthorized: Project access required");
-    });
+    if (user.role === "citizen" || !(await canReadProject(ctx, user, project))) {
+      throw new Error("You don't have permission to access this project");
+    }
     return await ctx.db
       .query("audit_logs")
       .withIndex("by_entity", (q) =>
@@ -954,29 +859,9 @@ export const unpublishProject = mutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
     const user = await checkUserAuthorized(ctx);
-    if (
-      user.role !== "admin" &&
-      user.role !== "project_manager" &&
-      user.role !== "department_admin"
-    ) {
-      throw new Error("Unauthorized: Project manager access required");
-    }
-
     const project = await ctx.db.get(args.projectId);
     if (!project) throw new Error("Project not found");
-    if (
-      user.role === "department_admin" &&
-      !(await isDepartmentAdminFor(ctx, user, project.departmentId))
-    ) {
-      throw new Error("Unauthorized: Department scope required");
-    }
-    if (
-      user.role !== "admin" &&
-      user.role !== "department_admin" &&
-      project.ownerId !== user.authId
-    ) {
-      throw new Error("Unauthorized: Project owner access required");
-    }
+    await assertCanChangePublication(ctx, user, project);
     if (project.publicationStatus !== "published") {
       throw new Error("Only published projects can be unpublished");
     }

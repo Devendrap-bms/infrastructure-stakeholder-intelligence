@@ -7,7 +7,7 @@ import { convex } from "@convex-dev/better-auth/plugins";
 import { betterAuth } from "better-auth/minimal";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
-import { query } from "./_generated/server";
+import { internalAction, query } from "./_generated/server";
 import authConfig from "./auth.config";
 
 const siteUrl = process.env.SITE_URL!;
@@ -91,7 +91,13 @@ export function createAuth(ctx: GenericCtx<DataModel>) {
     plugins: [convex({ authConfig })],
   });
 }
-
+export const rotateKeys = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    const auth = createAuth(ctx);
+    return await auth.api.rotateKeys();
+  },
+});
 export const getUserWithRole = query({
   args: {},
   handler: async (ctx) => {

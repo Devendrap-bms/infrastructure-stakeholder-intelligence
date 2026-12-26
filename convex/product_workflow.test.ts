@@ -497,7 +497,7 @@ describe("Public documents and citizen Q&A", () => {
   it("answers from public facts and public documents, never internal ones or budget that is not public", async () => {
     const { t, projectId } = await setup();
     const citizen = asUser(t, "c1");
-    const res = await citizen.mutation(api.citizen_qa.askProjectQuestion, {
+    const res = await citizen.action(api.citizen_qa.askProjectQuestion, {
       projectId,
       question:
         "When will it be completed and what is the budget? Any underpasses?",
@@ -521,7 +521,7 @@ describe("Public documents and citizen Q&A", () => {
 
   it("returns the unavailable-information message when nothing supports an answer", async () => {
     const { t, projectId } = await setup();
-    const res = await asUser(t, "c1").mutation(
+    const res = await asUser(t, "c1").action(
       api.citizen_qa.askProjectQuestion,
       {
         projectId,
@@ -536,7 +536,7 @@ describe("Public documents and citizen Q&A", () => {
   it("restricts Q&A to signed-in citizens and published projects", async () => {
     const { t, projectId } = await setup();
     await expect(
-      asUser(t, "pm1").mutation(api.citizen_qa.askProjectQuestion, {
+      asUser(t, "pm1").action(api.citizen_qa.askProjectQuestion, {
         projectId,
         question: "What is this?",
         language: "en",
@@ -546,14 +546,14 @@ describe("Public documents and citizen Q&A", () => {
       ctx.db.patch(projectId, { publicationStatus: "draft" }),
     );
     await expect(
-      asUser(t, "c1").mutation(api.citizen_qa.askProjectQuestion, {
+      asUser(t, "c1").action(api.citizen_qa.askProjectQuestion, {
         projectId,
         question: "What is this?",
         language: "en",
       }),
     ).rejects.toThrow(/published/);
     await expect(
-      asUser(t, "c1").mutation(api.citizen_qa.askProjectQuestion, {
+      asUser(t, "c1").action(api.citizen_qa.askProjectQuestion, {
         projectId,
         question: "?",
         language: "en",

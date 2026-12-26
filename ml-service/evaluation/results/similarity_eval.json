@@ -1,0 +1,57 @@
+{
+  "dataset": "D:\\Projects\\infrastructure-stakeholder-intelligence\\ml-service\\data\\processed\\similarity_pairs\\test.jsonl",
+  "total_pairs": 90,
+  "positive_pairs": 45,
+  "negative_pairs": 45,
+  "embedding_model_loaded": false,
+  "method": "lexical_ngram_fallback",
+  "best_threshold": 0.3,
+  "best_f1": 0.6761,
+  "threshold_sweep": {
+    "0.3": {
+      "precision": 0.9231,
+      "recall": 0.5333,
+      "f1": 0.6761,
+      "accuracy": 0.7444
+    },
+    "0.4": {
+      "precision": 1.0,
+      "recall": 0.4222,
+      "f1": 0.5938,
+      "accuracy": 0.7111
+    },
+    "0.5": {
+      "precision": 1.0,
+      "recall": 0.3333,
+      "f1": 0.5,
+      "accuracy": 0.6667
+    },
+    "0.6": {
+      "precision": 1.0,
+      "recall": 0.2889,
+      "f1": 0.4483,
+      "accuracy": 0.6444
+    },
+    "0.7": {
+      "precision": 1.0,
+      "recall": 0.2,
+      "f1": 0.3333,
+      "accuracy": 0.6
+    },
+    "0.8": {
+      "precision": 1.0,
+      "recall": 0.0667,
+      "f1": 0.125,
+      "accuracy": 0.5333
+    },
+    "0.85": {
+      "precision": 1.0,
+      "recall": 0.0444,
+      "f1": 0.0851,
+      "accuracy": 0.5222
+    }
+  },
+  "ranking_queries": 45,
+  "recall_at_1": 0.7778,
+  "mrr": 0.8889
+}
