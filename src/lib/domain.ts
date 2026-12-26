@@ -191,7 +191,21 @@ export function formatRupees(amount: number): string {
 }
 
 export function placeLine(parts: (string | null | undefined)[]): string {
-  return parts.filter(Boolean).join(", ");
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const part of parts) {
+    if (typeof part !== "string") continue;
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (seen.has(lower)) continue;
+    if (unique.some((existing) => existing.toLowerCase().includes(lower))) {
+      continue;
+    }
+    seen.add(lower);
+    unique.push(trimmed);
+  }
+  return unique.join(", ");
 }
 
 /** Only same-site relative paths are allowed as post-login destinations. */

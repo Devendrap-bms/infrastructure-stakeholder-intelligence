@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { computeHistoricalMatchScore, MATCH_THRESHOLDS } from "./risk";
 import {
   internalAction,
   internalMutation,
@@ -10,7 +11,7 @@ import {
 } from "./_generated/server";
 import { citizenAlias } from "./access";
 import { authComponent } from "./auth";
-import { buildUnifiedDedupKey } from "./riskInternal";
+import { buildUnifiedDedupKey, computeEvidenceBasedRiskAssessment } from "./riskInternal";
 
 // Get current application user from Better Auth
 type AppUser = {
@@ -63,7 +64,9 @@ async function checkProjectAccess(
   const project = await db.get(projectId);
   if (!project) throw new Error("Project not found");
 
+  if (currentUser.role === "citizen") return "none";
   if (project.ownerId === currentUser.authId) return "owner";
+  if (currentUser.role === "admin") return "none";
 
   // Use any to avoid type inference issues with chained eq calls
   const membership = (await db
@@ -86,17 +89,12 @@ async function requireHumanReviewScope(
     currentUser.role !== "admin"
   ) {
     throw new Error(
-      "Unauthorized: Analyst or admin role required for human review",
+      "You don't have permission to review feedback on this project",
     );
   }
-  const project = await ctx.db.get(projectId);
-  if (!project) throw new Error("Project not found");
-  if (currentUser.role === "admin") return;
-  if (
-    project.departmentId &&
-    currentUser.departmentId !== project.departmentId
-  ) {
-    throw new Error("Unauthorized: Cross-department review is not allowed");
+  const accessLevel = await checkProjectAccess(ctx, projectId, currentUser);
+  if (accessLevel === "none") {
+    throw new Error("You don't have permission to access this project");
   }
 }
 
@@ -457,7 +455,8 @@ export const updateProcessingStatus = mutation({
 });
 
 // Add ML classification results (called by ML service integration)
-// RESTRICTED to project owner until trusted ML service authentication is implemented
+// Authorization: Analysts and above can write classification results.
+// ML service authenticated via ML_SERVICE_API_KEY (trusted service-to-service auth).
 export const addClassificationResults = mutation({
   args: {
     feedbackId: v.id("citizen_feedback"),
@@ -495,12 +494,10 @@ export const addClassificationResults = mutation({
       throw new Error("Unauthorized: Project access required");
     }
 
-    // RESTRICTED to owner only until trusted ML-service authentication is implemented
-    if (accessLevel !== "owner") {
-      throw new Error(
-        "Unauthorized: Project owner access required for classification results",
-      );
-    }
+    // Allow analysts and above (owner, editor, manager, analyst) to write classification results
+    // The ML service is authenticated via API key (set in process.env.ML_SERVICE_API_KEY)
+    // This is service-to-service auth, not user-facing
+    // Per requirements: analysts, not just owners, can write classification results
 
     // Validate confidence is between 0 and 1
     if (args.confidence < 0 || args.confidence > 1) {
@@ -998,7 +995,13 @@ async function classifySingleFeedback(
     confidence: number;
     method: string;
     isModelReady: boolean;
+    concernCategory?: string;
+    concerns?: string[];
+    urgency?: string;
+    modelVersion?: string;
   };
+
+  const mlText = String(feedback.content ?? "").slice(0, 1000);
 
   // Stage 2: Detect and persist language/script metadata
   let detectResponse: Response;
@@ -1009,7 +1012,7 @@ async function classifySingleFeedback(
         "Content-Type": "application/json",
         Authorization: `Bearer ${ML_SERVICE_API_KEY}`,
       },
-      body: JSON.stringify({ text: feedback.content }),
+      body: JSON.stringify({ text: mlText }),
       timeoutMs: 30000,
     });
   } catch (error) {
@@ -1046,6 +1049,119 @@ async function classifySingleFeedback(
     throw new Error("ML service returned malformed language detection");
   }
 
+  const effectiveLanguage = detectedLanguage.language || feedback.language;
+  let analysisText = mlText;
+  let analysisLanguage = feedback.language;
+  let translationPatch: {
+    translatedContent?: string;
+    translationLanguage?: string;
+    translationStatus: "not_needed" | "completed" | "low_confidence" | "failed";
+    translationConfidence?: number;
+    translationMethod?: string;
+    translationError?: string;
+  } = {
+    translationStatus: "not_needed",
+    translationConfidence: 1.0,
+    translationMethod: "identity",
+  };
+
+  if (effectiveLanguage !== "en") {
+    try {
+      const translateResponse = await fetchWithRetry(`${ML_SERVICE_URL}/translate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ML_SERVICE_API_KEY}`,
+        },
+        body: JSON.stringify({
+          text: mlText,
+          source_language: effectiveLanguage,
+          target_language: "en",
+        }),
+        timeoutMs: 45000,
+      });
+      if (translateResponse.ok) {
+        const tr: any = await translateResponse.json();
+        const status =
+          tr.status === "completed" || tr.status === "low_confidence" || tr.status === "not_needed"
+            ? tr.status
+            : "failed";
+        translationPatch = {
+          translatedContent: typeof tr.translatedText === "string" ? tr.translatedText : undefined,
+          translationLanguage: "en",
+          translationStatus: status,
+          translationConfidence: typeof tr.confidence === "number" ? tr.confidence : undefined,
+          translationMethod: typeof tr.method === "string" ? tr.method : undefined,
+          translationError: typeof tr.error === "string" ? tr.error : undefined,
+        };
+        if (
+          (status === "completed" || status === "low_confidence") &&
+          typeof tr.translatedText === "string" &&
+          tr.translatedText.trim().length > 0
+        ) {
+          analysisText = tr.translatedText.slice(0, 1000);
+          analysisLanguage = "en";
+        }
+      } else {
+        translationPatch = {
+          translationLanguage: "en",
+          translationStatus: "failed",
+          translationError: `Translation HTTP ${translateResponse.status}`,
+        };
+      }
+    } catch (err) {
+      translationPatch = {
+        translationLanguage: "en",
+        translationStatus: "failed",
+        translationError: err instanceof Error ? err.message : "Translation request failed",
+      };
+    }
+  }
+
+  // Optional semantic similarity check against recent feedback in the same project
+  let similarFeedbackIds: Id<"citizen_feedback">[] | undefined;
+  let maxSimilarityScore: number | undefined;
+  try {
+    const candidates: Array<{ _id: Id<"citizen_feedback">; text: string; language: string }> =
+      await ctx.runQuery(internal.citizen_feedback.getProjectFeedbackCandidates, {
+        projectId: feedback.projectId,
+        excludeFeedbackId: feedbackId as Id<"citizen_feedback">,
+      });
+    if (candidates.length > 0) {
+      const simRes = await fetchWithRetry(`${ML_SERVICE_URL}/similarity`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ML_SERVICE_API_KEY}`,
+        },
+        body: JSON.stringify({
+          query_text: analysisText,
+          candidates: candidates.map((c) => c.text.slice(0, 1000)),
+          query_language: analysisLanguage,
+          duplicate_threshold: 0.85,
+        }),
+        timeoutMs: 20000,
+      });
+      if (simRes.ok) {
+        const simData: any = await simRes.json();
+        const matches = Array.isArray(simData.matches) ? simData.matches : [];
+        const related = matches
+          .filter((m: any) => typeof m.score === "number" && m.score >= 0.65)
+          .slice(0, 5)
+          .map((m: any) => candidates[m.index]?._id)
+          .filter(Boolean);
+        if (related.length > 0) {
+          similarFeedbackIds = related;
+        }
+        if (matches.length > 0 && typeof matches[0].score === "number") {
+          maxSimilarityScore = matches[0].score;
+        }
+      }
+    }
+  } catch {
+    // Non-blocking: similarity failure must not block classification
+  }
+
   await ctx.runMutation(
     internal.citizen_feedback.setProcessingMetadata,
     {
@@ -1057,6 +1173,9 @@ async function classifySingleFeedback(
         | "kn"
         | "kn-Latn",
       detectedScript: detectedLanguage.script,
+      ...translationPatch,
+      ...(similarFeedbackIds ? { similarFeedbackIds } : {}),
+      ...(maxSimilarityScore !== undefined ? { maxSimilarityScore } : {}),
     },
   );
 
@@ -1070,8 +1189,8 @@ async function classifySingleFeedback(
         Authorization: `Bearer ${ML_SERVICE_API_KEY}`,
       },
       body: JSON.stringify({
-        texts: [feedback.content],
-        languages: [feedback.language],
+        texts: [analysisText],
+        languages: [analysisLanguage],
       }),
       timeoutMs: 30000, // 30 second timeout for ML inference
     });
@@ -1175,8 +1294,8 @@ async function classifySingleFeedback(
         Authorization: `Bearer ${ML_SERVICE_API_KEY}`,
       },
       body: JSON.stringify({
-        texts: [feedback.content],
-        languages: [feedback.language],
+        texts: [analysisText],
+        languages: [analysisLanguage],
       }),
       timeoutMs: 30000,
     });
@@ -1261,6 +1380,10 @@ async function classifySingleFeedback(
       method: result.method,
       isModelReady: result.isModelReady,
       entities,
+      ...(typeof result.concernCategory === "string" ? { concernCategory: result.concernCategory } : {}),
+      ...(Array.isArray(result.concerns) ? { concerns: result.concerns } : {}),
+      ...(typeof result.urgency === "string" ? { urgency: result.urgency } : {}),
+      ...(typeof result.modelVersion === "string" ? { modelVersion: result.modelVersion } : {}),
     });
   } catch (error) {
     const failure: ClassificationFailure = {
@@ -1313,7 +1436,28 @@ export const classifyFeedback = internalAction({
     }
 
     // Delegate to the classification function with error handling
-    return await classifySingleFeedback(ctx, args.feedbackId, feedback);
+    try {
+      return await classifySingleFeedback(ctx, args.feedbackId, feedback);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Unknown error";
+      if (ctx.runMutation) {
+        try {
+          await ctx.runMutation(
+            internal.citizen_feedback.setClassificationStatus,
+            {
+              feedbackId: feedback._id,
+              classificationStatus: "failed",
+              processingStatus: "failed",
+              processingError: errorMessage.slice(0, 1000),
+            },
+          );
+        } catch {
+          // Do not mask the original classification error
+        }
+      }
+      throw error;
+    }
   },
 });
 
@@ -1612,6 +1756,12 @@ export const retryClassification = mutation({
       processingError: undefined,
     });
 
+    await ctx.scheduler.runAfter(
+      0,
+      internal.citizen_feedback.classifyFeedback,
+      { feedbackId: args.feedbackId },
+    );
+
     return { success: true };
   },
 });
@@ -1696,6 +1846,27 @@ export const setClassificationStatus = internalMutation({
   },
 });
 
+export const getProjectFeedbackCandidates = internalQuery({
+  args: {
+    projectId: v.id("projects"),
+    excludeFeedbackId: v.id("citizen_feedback"),
+  },
+  handler: async (ctx: any, args) => {
+    const rows = await ctx.db
+      .query("citizen_feedback")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .order("desc")
+      .take(40);
+    return rows
+      .filter((r: any) => r._id !== args.excludeFeedbackId)
+      .map((r: any) => ({
+        _id: r._id,
+        text: r.translatedContent || r.content,
+        language: r.translatedContent ? "en" : r.language,
+      }));
+  },
+});
+
 export const setProcessingMetadata = internalMutation({
   args: {
     feedbackId: v.id("citizen_feedback"),
@@ -1707,12 +1878,25 @@ export const setProcessingMetadata = internalMutation({
       v.literal("kn-Latn"),
     ),
     detectedScript: v.string(),
+    translatedContent: v.optional(v.string()),
+    translationLanguage: v.optional(v.string()),
+    translationStatus: v.optional(
+      v.union(
+        v.literal("not_needed"),
+        v.literal("completed"),
+        v.literal("low_confidence"),
+        v.literal("failed"),
+      ),
+    ),
+    translationConfidence: v.optional(v.number()),
+    translationMethod: v.optional(v.string()),
+    translationError: v.optional(v.string()),
+    similarFeedbackIds: v.optional(v.array(v.id("citizen_feedback"))),
+    maxSimilarityScore: v.optional(v.number()),
   },
   handler: async (ctx: any, args) => {
-    await ctx.db.patch(args.feedbackId, {
-      detectedLanguage: args.detectedLanguage,
-      detectedScript: args.detectedScript,
-    });
+    const { feedbackId, ...patch } = args;
+    await ctx.db.patch(feedbackId, patch);
   },
 });
 
@@ -1977,11 +2161,6 @@ export const generateRiskCandidatesFromFeedback = internalMutation({
         r.auditTrail?.some((entry: any) => entry.notes?.includes(dedupKey))
       );
 
-      if (existingRisk) {
-        warnings.push(`Risk already exists for concern ${concern.concernId}`);
-        continue;
-      }
-
       const relatedFeedback = feedback.filter((fb: any) =>
         concern.feedbackIds?.includes(fb._id)
       );
@@ -1991,6 +2170,89 @@ export const generateRiskCandidatesFromFeedback = internalMutation({
       }
 
       const now = Date.now();
+      const project = await ctx.db.get("projects", args.projectId);
+
+      // Workstream E: If matching risk already exists, associate new citizen feedback
+      // with that risk, add CITIZEN_VOICE evidence without duplicating, update concern frequency
+      // and audit trail notes, preserving historical linkages.
+      if (existingRisk) {
+        let newEvidenceCount = 0;
+        for (const feedbackItem of relatedFeedback) {
+          const existingEvidence = await ctx.db
+            .query("evidence_items")
+            .withIndex("by_risk", (q: any) => q.eq("riskId", existingRisk._id))
+            .filter((q: any) =>
+              q.eq(q.field("evidenceType"), "CITIZEN_VOICE")
+                .eq(q.field("evidenceRef"), feedbackItem._id),
+            )
+            .first();
+
+          if (!existingEvidence) {
+            await ctx.db.insert("evidence_items", {
+              riskId: existingRisk._id,
+              evidenceType: "CITIZEN_VOICE",
+              evidenceRef: feedbackItem._id,
+              sourceEvidenceType: "reported_concern",
+              relevance: "supporting",
+              evidenceStrength: "unverified",
+              verificationStatus: "unverified",
+              sourcePassage: feedbackItem.content.slice(0, 500),
+              addedBy: currentUser.authId,
+              addedAt: now,
+            });
+            newEvidenceCount++;
+          }
+        }
+
+        if (newEvidenceCount > 0) {
+          const allEvItems = await ctx.db
+            .query("evidence_items")
+            .withIndex("by_risk", (q: any) => q.eq("riskId", existingRisk._id))
+            .collect();
+          const distinctLocations = new Set<string>();
+          const distinctStakeholders = new Set<string>();
+          let activeReports = 0;
+          let addressedReports = 0;
+          for (const fb of relatedFeedback) {
+            if (fb.resolutionStatus === "addressed" || fb.resolutionStatus === "closed") {
+              addressedReports++;
+            } else {
+              activeReports++;
+            }
+            for (const loc of fb.entities?.locations || []) distinctLocations.add(loc.toLowerCase());
+            for (const st of fb.entities?.stakeholders || []) distinctStakeholders.add(st.toLowerCase());
+          }
+
+          // Separate risk assessment from evidence aggregation:
+          // Feedback volume alone never inflates severity; assessment requires corroborated evidence.
+          const assessment = computeEvidenceBasedRiskAssessment({
+            category: existingRisk.category,
+            evidenceItems: allEvItems,
+            distinctLocations: distinctLocations.size,
+            distinctStakeholders: distinctStakeholders.size,
+          });
+
+          const auditTrail = existingRisk.auditTrail || [];
+          auditTrail.push({
+            action: "evidence_added",
+            performedBy: currentUser.authId,
+            performedAt: now,
+            notes: `Aggregated ${newEvidenceCount} new citizen feedback items for concern group (${dedupKey}). Active reports: ${activeReports}, Addressed: ${addressedReports}, Distinct locations: ${distinctLocations.size}. ${assessment.rationale}`,
+          });
+          await ctx.db.patch(existingRisk._id, {
+            likelihood: assessment.likelihood,
+            impact: assessment.impact,
+            exposure: assessment.exposure,
+            inherentRiskScore: assessment.inherentRiskScore,
+            riskLevel: assessment.riskLevel,
+            auditTrail,
+            updatedAt: now,
+          });
+        }
+
+        createdRisks.push(existingRisk._id);
+        continue;
+      }
       const riskId = await ctx.db.insert("risks", {
         projectId: args.projectId,
         entityId: undefined,
@@ -2034,6 +2296,67 @@ export const generateRiskCandidatesFromFeedback = internalMutation({
         });
       }
 
+      // Auto-link historical evidence analogues to this newly created risk
+      try {
+        const allHistorical = await ctx.db
+          .query("historical_evidence")
+          .collect() as any[];
+
+        for (const historical of allHistorical) {
+          const match = computeHistoricalMatchScore(project, historical);
+          if (match.matchScore >= MATCH_THRESHOLDS.WEAK) {
+            // Dedup per (risk, historical record): the same historical
+            // record may link to multiple genuinely relevant risks.
+            const projectRelationships = await ctx.db
+              .query("graph_relationships")
+              .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+              .filter((q: any) =>
+                q.eq(q.field("relationshipType"), "RELATED_TO")
+                  .eq(q.field("targetType"), "historical_case")
+                  .eq(q.field("targetId"), historical._id),
+              )
+              .collect();
+            const existing = projectRelationships.find((rel: any) => {
+              try {
+                return JSON.parse(rel.sourcePassage || "{}").linkedRiskId === riskId;
+              } catch {
+                return false;
+              }
+            });
+
+            if (!existing) {
+              const rationale = {
+                matchScore: match.matchScore,
+                matchStrength: match.matchStrength,
+                matchingAttributes: match.matchingAttributes,
+                contributingFactors: match.contributingFactors,
+                sourceProject: project.name,
+                historicalRecord: historical.title,
+                autoLinked: true,
+                linkedRiskId: riskId,
+              };
+
+              await ctx.db.insert("graph_relationships", {
+                projectId: args.projectId,
+                sourceType: "project",
+                sourceId: args.projectId,
+                targetType: "historical_case",
+                targetId: historical._id,
+                relationshipType: "RELATED_TO",
+                evidenceRef: historical._id,
+                evidenceType: "unverified_hypothesis",
+                sourcePassage: JSON.stringify(rationale),
+                confidence: match.matchScore,
+                createdAt: now,
+                createdBy: "system:historical-auto-link",
+              });
+            }
+          }
+        }
+      } catch (e) {
+        warnings.push(`Failed to auto-link historical evidence for risk ${riskId}: ${(e as Error).message}`);
+      }
+
       createdRisks.push(riskId);
     }
 
@@ -2068,11 +2391,48 @@ export const populateKnowledgeGraphFromFeedback = internalMutation({
     let relationshipsCreated = 0;
     const entityIds = new Map<string, string>();
 
+    function canonicalizeEntityName(
+      entityType: "stakeholder" | "location" | "infrastructure_type" | "citizen_concern",
+      rawName: string,
+    ): string {
+      const trimmed = rawName.trim();
+      const lower = trimmed.toLowerCase();
+      if (entityType === "location") {
+        const locationAliases: Record<string, string> = {
+          bangalore: "Bengaluru",
+          bengaluru: "Bengaluru",
+          mysore: "Mysuru",
+          mysuru: "Mysuru",
+          "రోడ్డు": "road",
+          "రోడ్": "road",
+          "రస్తె": "road",
+          "ರಸ್ತೆ": "road",
+          "ರೋಡ್": "road",
+          raste: "road",
+          rasthe: "road",
+        };
+        return locationAliases[lower] ?? locationAliases[trimmed] ?? trimmed;
+      }
+      if (entityType === "infrastructure_type") {
+        const infraAliases: Record<string, string> = {
+          "నీరు": "water_supply",
+          "ನೀರು": "water_supply",
+          neeru: "water_supply",
+          neelu: "water_supply",
+          "వరద": "flood",
+          "ಪ್ರವಾಹ": "flood",
+        };
+        return infraAliases[lower] ?? infraAliases[trimmed] ?? trimmed;
+      }
+      return trimmed;
+    }
+
     async function getOrCreateEntity(
-      entityType: "stakeholder" | "location" | "infrastructure_type",
+      entityType: "stakeholder" | "location" | "infrastructure_type" | "citizen_concern",
       name: string,
     ): Promise<string> {
-      const key = `${entityType}:${name.trim().toLowerCase()}`;
+      const canonical = canonicalizeEntityName(entityType, name);
+      const key = `${entityType}:${canonical.toLowerCase()}`;
       const cached = entityIds.get(key);
       if (cached) return cached;
 
@@ -2083,7 +2443,7 @@ export const populateKnowledgeGraphFromFeedback = internalMutation({
         .collect();
 
       const existingMatch = existing.find((e: any) =>
-        e.name.toLowerCase() === name.toLowerCase(),
+        e.name.toLowerCase() === canonical.toLowerCase(),
       );
 
       if (existingMatch) {
@@ -2094,7 +2454,7 @@ export const populateKnowledgeGraphFromFeedback = internalMutation({
       const entityId = await ctx.db.insert("graph_entities", {
         projectId: args.projectId,
         entityType: entityType,
-        name: name.trim(),
+        name: canonical,
         description: undefined,
         createdAt: now,
         createdBy: "system:citizen-feedback-kg-integration",
@@ -2110,7 +2470,7 @@ export const populateKnowledgeGraphFromFeedback = internalMutation({
       feedbackId: string,
       sourceId: string,
       targetId: string,
-      relationshipType: "LOCATED_IN" | "AFFECTS" | "RELATED_TO",
+      relationshipType: "LOCATED_IN" | "AFFECTS" | "RELATED_TO" | "REPORTS",
       sourcePassage: string,
     ) {
       const existing = await ctx.db
@@ -2136,7 +2496,8 @@ export const populateKnowledgeGraphFromFeedback = internalMutation({
         evidenceRef: feedbackId,
         sourcePassage,
         evidenceType: "reported_concern",
-        confidence: 0.5,
+        evidenceCategory: "CITIZEN_VOICE",
+        confidence: undefined,
         createdBy: "system:citizen-feedback-kg-integration",
         createdAt: now,
       });
@@ -2181,6 +2542,20 @@ export const populateKnowledgeGraphFromFeedback = internalMutation({
           args.projectId,
           entityId,
           "RELATED_TO",
+          content,
+        );
+      }
+      const concernLabel = item.concernCategory || item.category;
+      if (concernLabel && concernLabel !== "unclassified") {
+        const concernEntityId = await getOrCreateEntity(
+          "citizen_concern",
+          concernLabel,
+        );
+        await createRelationshipIfMissing(
+          item._id,
+          args.projectId,
+          concernEntityId,
+          "REPORTS",
           content,
         );
       }

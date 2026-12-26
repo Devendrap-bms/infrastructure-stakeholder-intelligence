@@ -49,3 +49,11 @@ next-env.d.ts
 
 # Local dataset backups
 /ml-service/data/classification/english/backup/
+# Local research datasets and exports
+/ml-service/data/raw/
+/ml-service/data/processed/
+/ml-service/data/classification/*/backup/
+**/.git/
+
+# Sensitive Convex export
+/research-visualizations/data/convex_snapshot.json

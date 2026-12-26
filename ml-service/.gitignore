@@ -10,6 +10,7 @@ __pycache__/
 # Model weights, checkpoints and large data (never commit these)
 checkpoints/
 models/
+pretrained/
 *.pt
 *.pth
 *.ckpt

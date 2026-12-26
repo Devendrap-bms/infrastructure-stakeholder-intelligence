@@ -77,6 +77,8 @@ function RiskDetailPage() {
 
   const riskData = useQuery(api.risk.getRiskWithEvidence, { riskId: riskId as any });
 const risk = riskData?.risk;
+const evidenceItems = riskData?.evidence || [];
+const historicalAnalogues = riskData?.historicalAnalogues || [];
   const mitigations = useQuery(api.risk.getMitigationsForRisk, { riskId: riskId as any });
 
   const approveMitigation = useMutation(api.risk.approveMitigation);
@@ -270,20 +272,167 @@ const risk = riskData?.risk;
         </CardContent>
       </Card>
 
-      {risk.evidenceRefs && risk.evidenceRefs.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Evidence References</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap gap-2">
-              {risk.evidenceRefs.map((ref: string, idx: number) => (
-                <Badge key={idx} variant="outline">{ref}</Badge>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {(() => {
+            // Render document evidence section
+            const hasDocumentEvidence = evidenceItems.some((e: any) => e.evidence?.fileName);
+            const documentEvidence = evidenceItems.filter((e: any) => e.evidence?.fileName);
+
+            // Render citizen voice evidence section
+            const citizenEvidence = evidenceItems.filter((e: any) => e.evidenceType === "CITIZEN_VOICE");
+
+            // Render historical analogues section
+            const hasHistorical = historicalAnalogues.length > 0;
+
+            return (
+              <>
+                {hasDocumentEvidence && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Document Evidence</CardTitle>
+                      <CardDescription>Evidence extracted from project documents</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {documentEvidence.map((ev: any, idx: number) => (
+                          <div key={idx} className="border rounded p-3 bg-muted/30">
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <p className="font-medium text-sm">
+                                  {ev.evidence?.fileName || ev.evidenceRef}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {ev.evidence?.documentType || "Document"} • {ev.evidence?.provenance}
+                                </p>
+                              </div>
+                              <Badge variant="outline" className="text-xs">
+                                DOCUMENTED
+                              </Badge>
+                            </div>
+                            <p className="text-xs mt-2 line-clamp-2">
+                              {ev.sourcePassage}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {citizenEvidence.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Citizen Feedback Evidence</CardTitle>
+                      <CardDescription>Public concerns and comments</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {citizenEvidence.map((ev: any, idx: number) => (
+                          <div key={idx} className="border rounded p-3 bg-muted/30">
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <p className="font-medium text-sm line-clamp-1">
+                                  {ev.evidence?.source === "web" ? "Web Submission" : ev.evidence?.source === "mobile" ? "Mobile Submission" : "API Submission"}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {new Date(ev.addedAt).toLocaleDateString()}
+                                </p>
+                              </div>
+                              <Badge variant="outline" className="text-xs">
+                                CITIZEN_VOICE
+                              </Badge>
+                            </div>
+                            <p className="text-xs mt-2 line-clamp-2">
+                              {ev.sourcePassage}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {hasHistorical && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Historical Analogues</CardTitle>
+                      <CardDescription>Similar past cases with matching characteristics</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {historicalAnalogues.map((hist: any, idx: number) => (
+                          <div key={idx} className="border rounded p-3">
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <p className="font-medium text-sm line-clamp-1">
+                                  {hist.historicalEvidence?.title}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {hist.historicalEvidence?.source}
+                                </p>
+                              </div>
+                              <div className="flex flex-col items-end gap-1">
+                                <Badge variant="outline" className="text-xs">
+                                  HISTORICAL_ANALOG
+                                </Badge>
+                                {hist.matchScore && (
+                                  <span className="text-xs text-muted-foreground">
+                                    Match: {Math.round(hist.matchScore * 100)}%
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {hist.matchStrength && (
+                              <Badge className="text-xs mt-2 bg-secondary/50">
+                                Strength: {hist.matchStrength}
+                              </Badge>
+                            )}
+                            {hist.matchingAttributes && hist.matchingAttributes.length > 0 && (
+                              <div className="mt-2">
+                                <p className="text-xs font-medium text-muted-foreground">Matching attributes:</p>
+                                <ul className="text-xs text-muted-foreground list-disc list-inside">
+                                  {hist.matchingAttributes.slice(0, 3).map((attr: string, i: number) => (
+                                    <li key={i}>{attr}</li>
+                                  ))}
+                                  {hist.matchingAttributes.length > 3 && (
+                                    <li>...and {hist.matchingAttributes.length - 3} more</li>
+                                  )}
+                                </ul>
+                              </div>
+                            )}
+                            {hist.contributingFactors && hist.contributingFactors.length > 0 && (
+                              <div className="mt-2">
+                                <p className="text-xs font-medium text-muted-foreground">Contributing factors:</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {hist.contributingFactors.map((f: any) => f.reasoning).join("; ")}
+                                </p>
+                              </div>
+                            )}
+                            {hist.historicalEvidence?.content && (
+                              <p className="text-xs mt-2 p-2 bg-muted/20 rounded">
+                                {hist.historicalEvidence.content.substring(0, 200)}...
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {evidenceItems.length === 0 && !hasHistorical && (
+                  <Card>
+                    <CardContent className="pt-6 text-center">
+                      <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                      <p className="text-muted-foreground mb-2">No evidence linked to this risk yet</p>
+                      <p className="text-sm text-muted-foreground">
+                        Evidence will appear here when documents are processed or citizen feedback generates risks.
+                      </p>
+                    </CardContent>
+                  </Card>
+                )}
+              </>
+            );
+          })()}
 
       {risk.scoreBreakdown && (
         <Card>

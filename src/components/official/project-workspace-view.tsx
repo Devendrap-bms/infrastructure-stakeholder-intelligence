@@ -324,10 +324,11 @@ export function ProjectWorkspaceView() {
     | OfficialProject
     | null
     | undefined;
+  const isOwner = Boolean(project?.isOwner);
   const canChangeStage =
-    role === "admin" ||
-    role === "department_admin" ||
-    (role === "project_manager" && !!project?.isOwner);
+    Boolean(project) &&
+    (role === "admin" || role === "department_admin" || role === "project_manager") &&
+    isOwner;
   const readiness = useQuery(
     api.projects.getPublishReadiness,
     canChangeStage ? { projectId } : "skip",
@@ -349,8 +350,8 @@ export function ProjectWorkspaceView() {
   if (project === null) {
     return (
       <EmptyState
-        title="Project not found"
-        description="It may not exist, or you may not have access to it."
+        title="You don't have permission to access this project"
+        description="This project may not exist, or you are not authorized to view or manage it."
         action={
           <Link
             href={`${base}/projects`}
@@ -364,9 +365,8 @@ export function ProjectWorkspaceView() {
   }
 
   const canEdit =
-    role === "admin" ||
-    role === "department_admin" ||
-    (role === "project_manager" &&
+    (role === "admin" && project.isOwner) ||
+    ((role === "department_admin" || role === "project_manager") &&
       (project.isOwner || project.memberRole === "editor"));
   const stage = project.publicationStatus;
 

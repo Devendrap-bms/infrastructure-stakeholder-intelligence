@@ -1,7 +1,8 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { authComponent } from "./auth";
+import { arrayBufferToBase64 } from "./document_processing_worker";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -329,91 +330,94 @@ describe("Document worker handlers against the Convex test database", () => {
 
   it("allows failed-document retry once, rejects unauthorized retry, and protects completed documents", async () => {
     const t = convexTest(schema, modules);
-    const { failedDocumentId, completedDocumentId, ownerAuthId: retryOwner } =
-      await t.run(async (ctx) => {
-        const projectId = await ctx.db.insert("projects", {
-          name: "Document retry project",
-          description: "Controlled retry test",
-          location: { lat: 2, lng: 2, address: "Retry location" },
-          startDate: 1,
-          expectedEndDate: null,
-          status: "planning",
-          publicationStatus: "draft",
-          createdAt: 1,
-          updatedAt: 1,
-          ownerId: "retry-owner",
-        });
-        await ctx.db.insert("user", {
-          authId: "retry-owner",
-          name: "Retry owner",
-          email: "retry-owner@example.invalid",
-          role: "project_manager",
-          verificationStatus: "verified",
-          isBlocked: false,
-          registrationCompleted: true,
-          createdAt: 1,
-        });
-        await ctx.db.insert("user", {
-          authId: "retry-citizen",
-          name: "Retry citizen",
-          email: "retry-citizen@example.invalid",
-          role: "citizen",
-          verificationStatus: "verified",
-          isBlocked: false,
-          registrationCompleted: true,
-          createdAt: 1,
-        });
-        const storageId = await ctx.storage.store(
-          new Blob(["retry source"], { type: "text/plain" }),
-        );
-        const failedDocumentId = await ctx.db.insert("documents", {
-          projectId,
-          fileName: "failed.txt",
-          documentType: "supporting_report",
-          mimeType: "text/plain",
-          fileSize: 11,
-          storageId: storageId.toString(),
-          version: 1,
-          provenance: "controlled retry fixture",
-          uploadStatus: "completed",
-          processingStatus: "failed",
-          processingError: "Extraction failed",
-          processingAttempt: 1,
-          entityExtractionStatus: "failed",
-          uploadedBy: "retry-owner",
-          uploadedAt: 1,
-          updatedAt: 1,
-          downloadCount: 0,
-          metadata: {},
-          verificationStatus: "unverified",
-        });
-        const completedDocumentId = await ctx.db.insert("documents", {
-          projectId,
-          fileName: "completed.txt",
-          documentType: "supporting_report",
-          mimeType: "text/plain",
-          fileSize: 14,
-          storageId: storageId.toString(),
-          version: 1,
-          provenance: "controlled completed fixture",
-          uploadStatus: "completed",
-          processingStatus: "completed",
-          processingAttempt: 1,
-          entityExtractionStatus: "completed",
-          uploadedBy: "retry-owner",
-          uploadedAt: 1,
-          updatedAt: 1,
-          downloadCount: 0,
-          metadata: {},
-          verificationStatus: "unverified",
-        });
-        return {
-          projectId,
-          failedDocumentId,
-          completedDocumentId,
-          ownerAuthId: "retry-owner",
-        };
+    const {
+      failedDocumentId,
+      completedDocumentId,
+      ownerAuthId: retryOwner,
+    } = await t.run(async (ctx) => {
+      const projectId = await ctx.db.insert("projects", {
+        name: "Document retry project",
+        description: "Controlled retry test",
+        location: { lat: 2, lng: 2, address: "Retry location" },
+        startDate: 1,
+        expectedEndDate: null,
+        status: "planning",
+        publicationStatus: "draft",
+        createdAt: 1,
+        updatedAt: 1,
+        ownerId: "retry-owner",
       });
+      await ctx.db.insert("user", {
+        authId: "retry-owner",
+        name: "Retry owner",
+        email: "retry-owner@example.invalid",
+        role: "project_manager",
+        verificationStatus: "verified",
+        isBlocked: false,
+        registrationCompleted: true,
+        createdAt: 1,
+      });
+      await ctx.db.insert("user", {
+        authId: "retry-citizen",
+        name: "Retry citizen",
+        email: "retry-citizen@example.invalid",
+        role: "citizen",
+        verificationStatus: "verified",
+        isBlocked: false,
+        registrationCompleted: true,
+        createdAt: 1,
+      });
+      const storageId = await ctx.storage.store(
+        new Blob(["retry source"], { type: "text/plain" }),
+      );
+      const failedDocumentId = await ctx.db.insert("documents", {
+        projectId,
+        fileName: "failed.txt",
+        documentType: "supporting_report",
+        mimeType: "text/plain",
+        fileSize: 11,
+        storageId: storageId.toString(),
+        version: 1,
+        provenance: "controlled retry fixture",
+        uploadStatus: "completed",
+        processingStatus: "failed",
+        processingError: "Extraction failed",
+        processingAttempt: 1,
+        entityExtractionStatus: "failed",
+        uploadedBy: "retry-owner",
+        uploadedAt: 1,
+        updatedAt: 1,
+        downloadCount: 0,
+        metadata: {},
+        verificationStatus: "unverified",
+      });
+      const completedDocumentId = await ctx.db.insert("documents", {
+        projectId,
+        fileName: "completed.txt",
+        documentType: "supporting_report",
+        mimeType: "text/plain",
+        fileSize: 14,
+        storageId: storageId.toString(),
+        version: 1,
+        provenance: "controlled completed fixture",
+        uploadStatus: "completed",
+        processingStatus: "completed",
+        processingAttempt: 1,
+        entityExtractionStatus: "completed",
+        uploadedBy: "retry-owner",
+        uploadedAt: 1,
+        updatedAt: 1,
+        downloadCount: 0,
+        metadata: {},
+        verificationStatus: "unverified",
+      });
+      return {
+        projectId,
+        failedDocumentId,
+        completedDocumentId,
+        ownerAuthId: "retry-owner",
+      };
+    });
 
     vi.spyOn(authComponent, "safeGetAuthUser").mockResolvedValue({
       _id: "retry-citizen",
@@ -518,5 +522,141 @@ describe("Document worker handlers against the Convex test database", () => {
     await expect(
       citizen.mutation(api.documents.retryDocumentProcessing, { documentId }),
     ).rejects.toThrow("Unauthorized");
+  });
+
+  it("converts binary PDF payloads to base64 without Buffer and retries failed PDFs cleanly", async () => {
+    const sampleBytes = new Uint8Array(40 * 1024);
+    for (let i = 0; i < sampleBytes.length; i++) {
+      sampleBytes[i] = i % 256;
+    }
+    const expectedBase64 = Buffer.from(sampleBytes).toString("base64");
+
+    vi.stubGlobal("Buffer", undefined);
+    vi.stubGlobal("ML_SERVICE_URL", undefined);
+    vi.stubEnv("ML_SERVICE_URL", "http://127.0.0.1:8082");
+    vi.stubEnv("ML_SERVICE_API_KEY", "test-key");
+
+    expect(arrayBufferToBase64(sampleBytes.buffer)).toBe(expectedBase64);
+
+    const t = convexTest(schema, modules);
+    const { projectId, documentId } = await t.run(async (ctx) => {
+      const pid = await ctx.db.insert("projects", {
+        name: "PDF Worker Binary Test",
+        description: "Verify Buffer-free PDF binary extraction",
+        location: { lat: 12.97, lng: 77.59, address: "Bengaluru" },
+        startDate: 1,
+        expectedEndDate: null,
+        status: "active",
+        publicationStatus: "published",
+        createdAt: 1,
+        updatedAt: 1,
+        ownerId: ownerAuthId,
+      });
+      await ctx.db.insert("user", {
+        authId: ownerAuthId,
+        name: "Document worker owner",
+        email: "document-owner@example.invalid",
+        role: "project_manager",
+        verificationStatus: "verified",
+        isBlocked: false,
+        registrationCompleted: true,
+        createdAt: 1,
+      });
+      const pdfBytes = new Uint8Array([
+        0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x00, 0xff, 0x80,
+      ]);
+      const storageId = await ctx.storage.store(
+        new Blob([pdfBytes], { type: "application/pdf" }),
+      );
+      const did = await ctx.db.insert("documents", {
+        projectId: pid,
+        fileName: "binary-test.pdf",
+        documentType: "DPR",
+        mimeType: "application/pdf",
+        fileSize: pdfBytes.byteLength,
+        storageId: storageId.toString(),
+        version: 1,
+        provenance: "official_upload",
+        uploadStatus: "completed",
+        processingStatus: "pending",
+        processingAttempt: 0,
+        entityExtractionStatus: "pending",
+        verificationStatus: "unverified",
+        uploadedBy: ownerAuthId,
+        uploadedAt: 1,
+        updatedAt: 1,
+        downloadCount: 0,
+        metadata: {},
+      });
+      return { projectId: pid, documentId: did };
+    });
+
+    vi.spyOn(authComponent, "safeGetAuthUser").mockResolvedValue({
+      _id: ownerAuthId,
+    } as never);
+
+    // First attempt fails (simulated ML outage)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValueOnce(new Error("Simulated ML service outage")),
+    );
+    await expect(
+      t.action(internal.document_processing_worker.processDocumentExtraction, {
+        documentId,
+      }),
+    ).rejects.toThrow("ML service extraction request failed");
+
+    const failedDoc = await t.run((ctx) => ctx.db.get(documentId));
+    expect(failedDoc?.processingStatus).toBe("failed");
+    expect(failedDoc?.processingAttempt).toBe(1);
+
+    // Retry via official mutation and succeed without Buffer
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({
+        text: "Bengaluru Metro DPR environmental assessment.",
+        chunks: [
+          {
+            chunk_index: 0,
+            text: "Bengaluru Metro DPR environmental assessment.",
+          },
+        ],
+        metadata: { pages: 1 },
+        extraction_method: "pdf_extract",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const owner = t.withIdentity({ subject: ownerAuthId });
+    await owner.mutation(api.documents.retryDocumentProcessing, { documentId });
+    const retriedResult = await t.action(
+      internal.document_processing_worker.processDocumentExtraction,
+      { documentId },
+    );
+
+    expect(retriedResult.success).toBe(true);
+    expect(retriedResult.extractionMethod).toBe("pdf_extract");
+    const sentPayload = JSON.parse(
+      String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}"),
+    );
+    expect(sentPayload.file_content).toBe(
+      "JVBERi0xLjQKAP+A", // exact base64 of [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x00, 0xff, 0x80]
+    );
+
+    const chunks = await t.run((ctx) =>
+      ctx.db
+        .query("document_texts")
+        .withIndex("by_project_document", (q) =>
+          q.eq("projectId", projectId).eq("documentId", documentId),
+        )
+        .collect(),
+    );
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]?.documentId).toBe(documentId);
+    expect(chunks[0]?.extractionMethod).toBe("pdf_extract");
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 });
