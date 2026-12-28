@@ -1,0 +1,8 @@
+method,threshold,precision,recall,f1,accuracy
+lexical_ngram_fallback,0.3,0.9231,0.5333,0.6761,0.7444
+lexical_ngram_fallback,0.4,1.0,0.4222,0.5938,0.7111
+lexical_ngram_fallback,0.5,1.0,0.3333,0.5,0.6667
+lexical_ngram_fallback,0.6,1.0,0.2889,0.4483,0.6444
+lexical_ngram_fallback,0.7,1.0,0.2,0.3333,0.6
+lexical_ngram_fallback,0.8,1.0,0.0667,0.125,0.5333
+lexical_ngram_fallback,0.85,1.0,0.0444,0.0851,0.5222

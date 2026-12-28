@@ -236,6 +236,10 @@ async function handleWriteClassificationResults(ctx: any, args: {
   method: "keyword" | "ml_model";
   isModelReady: boolean;
   entities?: Record<string, string[]>;
+  concernCategory?: string;
+  concerns?: string[];
+  urgency?: string;
+  modelVersion?: string;
 }): Promise<{ duplicate: boolean; feedbackId: string }> {
   // Resolve feedback by ID; invalid Convex ID format throws, missing throws "not found"
   const feedback = await ctx.db.get(args.feedbackId as never);
@@ -297,6 +301,10 @@ async function handleWriteClassificationResults(ctx: any, args: {
     category: args.category,
     confidence: args.confidence,
     entities: args.entities,
+    ...(args.concernCategory !== undefined ? { concernCategory: args.concernCategory } : {}),
+    ...(args.concerns !== undefined ? { concerns: args.concerns } : {}),
+    ...(args.urgency !== undefined ? { urgency: args.urgency } : {}),
+    ...(args.modelVersion !== undefined ? { modelVersion: args.modelVersion } : {}),
     classificationStatus: "completed",
     entitiesStatus: "completed",
     processingStatus: "completed",
@@ -339,6 +347,10 @@ export const writeClassificationResults = internalMutation({
         dates: v.optional(v.array(v.string())),
       }),
     ),
+    concernCategory: v.optional(v.string()),
+    concerns: v.optional(v.array(v.string())),
+    urgency: v.optional(v.string()),
+    modelVersion: v.optional(v.string()),
   },
   handler: handleWriteClassificationResults,
 });

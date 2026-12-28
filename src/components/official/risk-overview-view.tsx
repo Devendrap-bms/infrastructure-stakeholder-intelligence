@@ -25,13 +25,17 @@ function ProjectRisks({
   const risks = useQuery(api.risk.getRisksForProject, { projectId }) as
     | RiskRow[]
     | undefined;
+  const riskIntel = useQuery(api.risk.getProjectRiskIntelligence, { projectId }) as
+    | any
+    | undefined;
+
   const counts = useMemo(() => {
     const c = { critical: 0, high: 0, medium: 0, low: 0, INSUFFICIENT_DATA: 0 };
     for (const r of risks ?? []) c[r.riskLevel] += 1;
     return c;
   }, [risks]);
 
-  if (risks === undefined) return <ListSkeleton rows={2} />;
+  if (risks === undefined || riskIntel === undefined) return <ListSkeleton rows={2} />;
   if (risks.length === 0) {
     return (
       <EmptyState
@@ -54,6 +58,23 @@ function ProjectRisks({
           hint="Not enough documented data"
         />
       </div>
+
+      {riskIntel && riskIntel.historicalAnalogues && riskIntel.historicalAnalogues.length > 0 ? (
+        <div className="rounded-md border border-border bg-card p-4">
+          <h3 className="text-sm font-semibold mb-1">Linked Historical Evidence Analogues</h3>
+          <p className="text-xs text-muted-foreground mb-3">
+            {riskIntel.historicalAnalogues.length} historical record(s) linked based on matching project characteristics. Context only — not proof.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {riskIntel.historicalAnalogues.map((h: any) => (
+              <li key={h._id} className="text-xs border-l-2 border-primary/50 pl-2 py-1">
+                <span className="font-medium">{h.title}</span> ({h.source || "Historical Case"}) — Match Score: {Math.round((h.matchScore || 0) * 100)}% ({h.matchStrength})
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-card">
         {risks.map((r) => (
           <li key={r._id}>
@@ -71,8 +92,8 @@ function ProjectRisks({
               <span className="text-xs text-muted-foreground">
                 {r.category} · {r.status}
                 {r.inherentRiskScore == null
-                  ? " · No severity documented, so none is shown"
-                  : ""}
+                  ? " · Insufficient corroborated evidence for severity"
+                  : ` · Inherent score: ${r.inherentRiskScore}`}
               </span>
             </Link>
           </li>

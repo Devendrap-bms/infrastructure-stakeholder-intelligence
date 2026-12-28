@@ -100,6 +100,18 @@ export default defineSchema({
     updatedAt: v.number(),
     ownerId: v.string(),
     publishedAt: v.optional(v.number()),
+    initialRiskAnalysisStatus: v.optional(
+      v.union(
+        v.literal("pending"),
+        v.literal("processing"),
+        v.literal("completed"),
+        v.literal("partial"),
+        v.literal("failed"),
+      ),
+    ),
+    initialRiskAnalysisError: v.optional(v.string()),
+    initialRiskAnalysisUpdatedAt: v.optional(v.number()),
+    initialRiskAnalysisSummary: v.optional(v.string()),
     ...projectDetailFields,
     // Department association for department-level scoping
     departmentId: v.optional(v.id("departments")),
@@ -232,6 +244,21 @@ export default defineSchema({
     ),
   ),
   detectedScript: v.optional(v.string()),
+    translatedContent: v.optional(v.string()),
+    translationLanguage: v.optional(v.string()),
+    translationStatus: v.optional(
+      v.union(
+        v.literal("not_needed"),
+        v.literal("completed"),
+        v.literal("low_confidence"),
+        v.literal("failed"),
+      ),
+    ),
+    translationConfidence: v.optional(v.number()),
+    translationMethod: v.optional(v.string()),
+    translationError: v.optional(v.string()),
+    similarFeedbackIds: v.optional(v.array(v.id("citizen_feedback"))),
+    maxSimilarityScore: v.optional(v.number()),
     source: v.union(v.literal("web"), v.literal("mobile"), v.literal("api")),
     submittedBy: v.optional(v.string()),
     // Category chosen by the citizen (separate from the classifier category)
@@ -294,6 +321,10 @@ export default defineSchema({
         v.literal("unclassified"),
       ),
     ),
+    concernCategory: v.optional(v.string()),
+    concerns: v.optional(v.array(v.string())),
+    urgency: v.optional(v.string()),
+    modelVersion: v.optional(v.string()),
     confidence: v.optional(v.number()),
     entities: v.optional(
       v.object({
@@ -891,7 +922,7 @@ export default defineSchema({
     isModelReady: v.boolean(),
   }).index("by_feedback_id", ["feedbackId"]),
 
-  // Knowledge graph entities (Phase 4)
+  // Knowledge graph entities (Phase 4 + Task 2 Infrastructure Risk Ontology)
   graph_entities: defineTable({
     projectId: v.id("projects"),
     entityType: v.union(
@@ -902,6 +933,11 @@ export default defineSchema({
       v.literal("infrastructure_type"),
       v.literal("impact"),
       v.literal("mitigation"),
+      v.literal("project_type"),
+      v.literal("affected_community"),
+      v.literal("risk_factor"),
+      v.literal("citizen_concern"),
+      v.literal("historical_incident"),
     ),
     name: v.string(),
     description: v.optional(v.string()),
@@ -914,7 +950,7 @@ export default defineSchema({
     .index("by_created_by", ["createdBy"])
     .index("by_source_document", ["sourceDocumentId"]),
 
-  // Knowledge graph relationships with evidence provenance (Phase 4)
+  // Knowledge graph relationships with evidence provenance (Phase 4 + Task 2 Ontology)
   graph_relationships: defineTable({
     projectId: v.id("projects"),
     sourceType: v.union(
@@ -945,6 +981,12 @@ export default defineSchema({
       v.literal("SUPPORTED_BY"),
       v.literal("RELATED_TO"),
       v.literal("ADDRESSES"),
+      v.literal("HAS_RISK"),
+      v.literal("ASSOCIATED_WITH"),
+      v.literal("REPORTS"),
+      v.literal("CONTRIBUTES_TO"),
+      v.literal("MITIGATED_BY"),
+      v.literal("OCCURRED_IN"),
     ),
     evidenceRef: v.union(
       v.id("documents"),
@@ -957,6 +999,14 @@ export default defineSchema({
       v.literal("reported_concern"),
       v.literal("inferred_relationship"),
       v.literal("unverified_hypothesis"),
+    ),
+    evidenceCategory: v.optional(
+      v.union(
+        v.literal("DOCUMENTED"),
+        v.literal("CITIZEN_VOICE"),
+        v.literal("HISTORICAL_ANALOG"),
+        v.literal("PATTERN_INFERRED"),
+      ),
     ),
     confidence: v.optional(v.number()),
     createdBy: v.string(),
@@ -1038,10 +1088,13 @@ export default defineSchema({
     userAuthId: v.string(),
     projectId: v.id("projects"),
     question: v.string(),
+    englishQuestion: v.optional(v.string()),
     language: languageValidator,
     // Answer segments exactly as returned by the retrieval engine
     answer: v.any(),
     insufficientEvidence: v.boolean(),
+    retrievalMethod: v.optional(v.string()),
+    modelName: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_user", ["userAuthId", "createdAt"])

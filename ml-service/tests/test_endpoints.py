@@ -76,14 +76,16 @@ class TestHealthEndpoint(unittest.TestCase):
         self.assertEqual(data["torch"], torch.__version__)
         self.assertEqual(data["cuda_available"], torch.cuda.is_available())
 
-    def test_health_models_loaded_is_false_at_start(self):
-        """Models are not loaded in Phase 0-3."""
+    def test_health_models_loaded_reflects_actual_weights(self):
+        """Health reports models_loaded accurately matching ModelStatus."""
         response = self.client.get("/health")
         data = response.json()
 
-        self.assertFalse(data["models_loaded"])
-        # models should be an empty array when not loaded (per SHARED_CONTRACTS.md §6.1)
-        self.assertEqual(data["models"], [])
+        self.assertEqual(data["models_loaded"], ModelStatus.CLASSIFICATION_MODEL)
+        if ModelStatus.CLASSIFICATION_MODEL:
+            self.assertGreaterEqual(len(data["models"]), 1)
+        else:
+            self.assertEqual(data["models"], [])
 
     def test_health_device_reported(self):
         """Health reports correct device based on CUDA availability."""
@@ -135,7 +137,7 @@ class TestClassifyEndpoint(AuthenticatedEndpointTestCase):
     """Tests for POST /classify endpoint."""
 
     def test_valid_request_returns_200(self):
-        """Classification returns 200 with keyword fallback when model not ready."""
+        """Classification returns 200 and accurate method/isModelReady matching ModelStatus."""
         response = self.client.post(
             "/classify",
             json={"texts": ["air pollution"]}
@@ -147,18 +149,25 @@ class TestClassifyEndpoint(AuthenticatedEndpointTestCase):
         self.assertIn("category", data["results"][0])
         self.assertIn("confidence", data["results"][0])
         self.assertIn("method", data["results"][0])
-        self.assertFalse(data["results"][0]["isModelReady"])  # No trained model loaded
-
-    def test_unclassified_text_returns_unclassified(self):
-        """Text with no matching keywords returns unclassified category."""
-        response = self.client.post(
-            "/classify",
-            json={"texts": ["xyz random text no matches"]}
+        self.assertEqual(data["results"][0]["isModelReady"], ModelStatus.CLASSIFICATION_MODEL)
+        self.assertEqual(
+            data["results"][0]["method"],
+            "ml_model" if ModelStatus.CLASSIFICATION_MODEL else "keyword",
         )
+
+    def test_unclassified_text_returns_unclassified_in_keyword_fallback(self):
+        """Text with no matching keywords returns unclassified category when in keyword fallback."""
+        with patch.object(ModelStatus, "CLASSIFICATION_MODEL", False):
+            response = self.client.post(
+                "/classify",
+                json={"texts": ["xyz random text no matches"]}
+            )
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["results"][0]["category"], "unclassified")
         self.assertEqual(data["results"][0]["confidence"], 0.3)
+        self.assertFalse(data["results"][0]["isModelReady"])
+        self.assertEqual(data["results"][0]["method"], "keyword")
 
     def test_empty_texts_list_returns_validation_error(self):
         """Empty texts list should fail."""
@@ -227,7 +236,7 @@ class TestAnalyzeEndpoint(AuthenticatedEndpointTestCase):
         self.assertIn("language", result)
         self.assertIn("classification", result)
         self.assertIn("entities", result)
-        self.assertFalse(result["classification"]["isModelReady"])
+        self.assertEqual(result["classification"]["isModelReady"], ModelStatus.CLASSIFICATION_MODEL)
 
     def test_batch_analysis_returns_200(self):
         """Batch analysis returns 200 with keyword fallback."""
@@ -330,6 +339,104 @@ class TestProtectedEndpointAuthentication(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 503)
+
+
+class TestExtractTextEndpoint(AuthenticatedEndpointTestCase):
+    """Tests for POST /extract-text endpoint."""
+
+    def test_valid_txt_extraction(self):
+        import base64
+        content = base64.b64encode(
+            b"Detailed Project Report for Bengaluru Metro Phase 3. Water supply and drainage assessment."
+        ).decode("ascii")
+        response = self.client.post(
+            "/extract-text",
+            json={
+                "file_content": content,
+                "file_type": "text/plain",
+                "file_info": "dpr_summary.txt",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertIn("Bengaluru Metro Phase 3", data["text"])
+        self.assertEqual(data["extraction_method"], "txt_parse")
+        self.assertGreaterEqual(len(data["chunks"]), 1)
+
+    def test_invalid_base64_rejected(self):
+        response = self.client.post(
+            "/extract-text",
+            json={
+                "file_content": "!!!not-valid-base64!!!",
+                "file_type": "text/plain",
+                "file_info": "bad.txt",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_unsupported_file_type_rejected(self):
+        import base64
+        content = base64.b64encode(b"hello").decode("ascii")
+        response = self.client.post(
+            "/extract-text",
+            json={
+                "file_content": content,
+                "file_type": "application/octet-stream",
+                "file_info": "bad.bin",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_extract_text_requires_auth(self):
+        import base64
+        unauth_client = TestClient(app)
+        content = base64.b64encode(b"hello").decode("ascii")
+        response = unauth_client.post(
+            "/extract-text",
+            json={"file_content": content, "file_type": "text/plain"},
+        )
+        self.assertEqual(response.status_code, 401)
+
+
+class TestSimilarityAndDocumentIntelligenceEndpoints(AuthenticatedEndpointTestCase):
+    """Tests for POST /similarity and POST /document-intelligence."""
+
+    def test_similarity_detects_matching_concern(self):
+        response = self.client.post(
+            "/similarity",
+            json={
+                "query_text": "Sewer backup and drainage overflow in Ward 12",
+                "candidates": [
+                    "Sewer backup and drainage overflow near Ward 12",
+                    "New library opening schedule announced",
+                ],
+                "duplicate_threshold": 0.7,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data["hasDuplicate"])
+        self.assertEqual(data["matches"][0]["index"], 0)
+        self.assertGreaterEqual(data["matches"][0]["score"], 0.7)
+
+    def test_document_intelligence_extracts_structured_facts(self):
+        response = self.client.post(
+            "/document-intelligence",
+            json={
+                "chunks": [
+                    "Detailed Project Report for Bengaluru Metro Phase 3. Estimated cost is INR 450 crore with completion in 24 months. MoEFCC environmental clearance is required. Risk of monsoon waterlogging in Ward 12 requires drainage upgrade mitigation."
+                ],
+                "document_type": "DPR",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["verificationStatus"], "unverified")
+        self.assertGreaterEqual(len(data["budgetMentions"]), 1)
+        self.assertGreaterEqual(len(data["timelineMentions"]), 1)
+        self.assertGreaterEqual(len(data["regulatoryRequirements"]), 1)
+        self.assertGreaterEqual(len(data["documentedRisks"]), 1)
+        self.assertGreaterEqual(len(data["mitigationMeasures"]), 1)
 
 
 if __name__ == "__main__":

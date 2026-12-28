@@ -1,0 +1,17 @@
+evaluation_suite,model,language,support,accuracy,macro_f1
+concern_5class_test,mbert,en,1614,1.0,1.0
+concern_5class_test,xlmr,en,1614,0.9994,0.9996
+concern_12class_test,mbert,en,1614,1.0,1.0
+concern_12class_test,xlmr,en,1614,1.0,1.0
+urgency_test,mbert,unknown,1614,1.0,1.0
+urgency_test,xlmr,unknown,1614,1.0,1.0
+lid_5lang_test,mbert,te-Latn,61,1.0,1.0
+lid_5lang_test,mbert,te,60,1.0,1.0
+lid_5lang_test,mbert,kn,60,1.0,1.0
+lid_5lang_test,mbert,kn-Latn,60,1.0,1.0
+lid_5lang_test,mbert,en,15,1.0,1.0
+lid_5lang_test,xlmr,te-Latn,61,1.0,1.0
+lid_5lang_test,xlmr,te,60,0.9833,0.4958
+lid_5lang_test,xlmr,kn,60,1.0,1.0
+lid_5lang_test,xlmr,kn-Latn,60,1.0,1.0
+lid_5lang_test,xlmr,en,15,1.0,1.0

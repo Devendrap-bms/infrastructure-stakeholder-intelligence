@@ -188,6 +188,8 @@ export function computeUrgencyPublicNeed(
 // Compute risk intelligence score (higher risk ≠ lower priority per requirements)
 // Historical analogues provide HISTORICAL_ANALOG evidence but remain unverified
 // They increase awareness score but don't automatically verify current risks
+// Include both ACCEPTED and PENDING_REVIEW risks in risk intelligence awareness calculation,
+// while distinguishing unreviewed candidate risks from officially accepted risks.
 export function computeRiskIntelligence(
   risks: Array<{ _id: string; riskLevel?: string; status?: string; inherentRiskScore?: number | null }>,
   historicalAnalogues?: Array<{
@@ -198,73 +200,81 @@ export function computeRiskIntelligence(
     evidenceType?: string;
   }>,
 ): ComponentScore {
+  const analogueCount = historicalAnalogues?.length ?? 0;
+
   if (risks.length === 0) {
-    const hasAnalogues = !!(historicalAnalogues && historicalAnalogues.length > 0);
     return {
-      score: hasAnalogues ? 55 : 50, // Slightly higher if historical analogues exist
+      score: analogueCount > 0 ? 15 : 0,
       label: "Risk intelligence",
-      explanation: hasAnalogues
-        ? `No risks identified, but ${historicalAnalogues!.length} historical analogue(s) found. These are unverified analogues — they suggest patterns but don't verify current risks.`
-        : "No risks identified for this project. This is neutral (not zero) — absence of evidence is not evidence of absence.",
-      dataPoints: hasAnalogues
-        ? [`risk_count: 0`, `historical_analogues: ${historicalAnalogues!.length}`]
+      explanation: analogueCount > 0
+        ? `No current project risks identified yet, but ${analogueCount} historical analogue(s) were found. Historical analogues provide context only and are not verified current-project risks.`
+        : "No risks identified for this project yet. Missing risk assessment is flagged as insufficient data.",
+      dataPoints: analogueCount > 0
+        ? [`risk_count: 0`, `historical_analogues: ${analogueCount}`]
         : ["risk_count: 0"],
-      isInferred: hasAnalogues,
+      isInferred: analogueCount > 0,
       missingData: true,
     };
   }
 
-  // Only count ACCEPTED risks (reviewed and confirmed)
+  const activeRisks = risks.filter((r) => r.status === "ACCEPTED" || r.status === "PENDING_REVIEW");
   const acceptedRisks = risks.filter((r) => r.status === "ACCEPTED");
-  const totalRisks = acceptedRisks.length;
+  const pendingRisks = risks.filter((r) => r.status === "PENDING_REVIEW");
+  const totalRisks = activeRisks.length;
 
   if (totalRisks === 0) {
-    const hasAnalogues = !!(historicalAnalogues && historicalAnalogues.length > 0);
     return {
-      score: hasAnalogues ? 55 : 50,
+      score: analogueCount > 0 ? 15 : 10,
       label: "Risk intelligence",
-      explanation: hasAnalogues
-        ? `${risks.length} risks identified but none accepted; ${historicalAnalogues!.length} historical analogue(s) found. Analogues are unverified — they suggest patterns but don't verify current risks.`
-        : `${risks.length} risks identified but none accepted (all pending review or rejected). Neutral score until risks are reviewed.`,
-      dataPoints: hasAnalogues
-        ? [`total_risks: ${risks.length}`, `accepted_risks: 0`, `historical_analogues: ${historicalAnalogues!.length}`]
+      explanation: analogueCount > 0
+        ? `${risks.length} risks recorded (none accepted or pending review); ${analogueCount} historical analogue(s) linked as unverified context.`
+        : `${risks.length} risks recorded, all rejected or resolved.`,
+      dataPoints: analogueCount > 0
+        ? [`total_risks: ${risks.length}`, `accepted_risks: 0`, `historical_analogues: ${analogueCount}`]
         : [`total_risks: ${risks.length}`, `accepted_risks: 0`],
-      isInferred: hasAnalogues,
-      missingData: false,
+      isInferred: analogueCount > 0,
+      missingData: true,
     };
   }
 
-  // Weight by risk level (for awareness, not automatic deprioritization)
+  // Weight accepted risks at 1.0 and unreviewed pending candidates at 0.35
   let weightedSum = 0;
   const riskLevelCounts: Record<string, number> = {};
 
-  for (const risk of acceptedRisks) {
+  for (const risk of activeRisks) {
     const level = risk.riskLevel || "INSUFFICIENT_DATA";
     riskLevelCounts[level] = (riskLevelCounts[level] || 0) + 1;
-    weightedSum += RISK_LEVEL_WEIGHTS[level as keyof typeof RISK_LEVEL_WEIGHTS] || 0.5;
+    const levelWeight = RISK_LEVEL_WEIGHTS[level as keyof typeof RISK_LEVEL_WEIGHTS] ?? 0.5;
+    const statusFactor = risk.status === "ACCEPTED" ? 1.0 : 0.35;
+    weightedSum += levelWeight * statusFactor;
   }
 
-  // Higher risk awareness = higher score (more attention needed)
-  const avgWeight = weightedSum / totalRisks;
-  const score = Math.round(Math.min(100, 40 + avgWeight * 50 + Math.min(totalRisks, 10) * 3));
-
-  const analogueCount = historicalAnalogues?.length ?? 0;
+  const avgWeighted = weightedSum / totalRisks;
+  let score = Math.round(avgWeighted * 70 + Math.min(acceptedRisks.length, 6) * 5);
+  if (acceptedRisks.length === 0) {
+    // Cap provisional score when 0 risks have been accepted/verified by an official
+    score = Math.min(35, Math.max(15, Math.round(avgWeighted * 60 + Math.min(pendingRisks.length, 5) * 3)));
+  } else {
+    score = Math.min(100, score);
+  }
 
   const dataPoints = [
-    `accepted_risks: ${totalRisks}`,
+    `accepted_risks: ${acceptedRisks.length}`,
+    `pending_review_risks: ${pendingRisks.length}`,
     `risk_levels: ${Object.entries(riskLevelCounts).map(([k, v]) => `${k}=${v}`).join(", ")}`,
   ];
   if (analogueCount > 0) {
-    dataPoints.push(`historical_analogues: ${analogueCount}`);
+    dataPoints.push(`historical_analogues: ${analogueCount} (unverified context)`);
   }
 
   const explanationParts = [
-    `${totalRisks} accepted risks across levels.`,
-    "Score reflects risk awareness (not automatic deprioritization).",
-    "High-need projects with risks still rank high; risks must be presented clearly for official review.",
+    `${acceptedRisks.length} accepted risk(s) and ${pendingRisks.length} pending-review candidate(s).`,
+    acceptedRisks.length === 0
+      ? "Provisional score is capped at 35/100 because no risks have been officially accepted yet."
+      : "Score reflects verified risk awareness (high risk does not automatically lower priority).",
   ];
   if (analogueCount > 0) {
-    explanationParts.push(`${analogueCount} historical analogue(s) found. These are unverified analogues — they suggest patterns from past projects but don't verify current risks.`);
+    explanationParts.push(`${analogueCount} historical analogue(s) provide context only and are not treated as confirmed risks.`);
   }
 
   return {
@@ -272,8 +282,8 @@ export function computeRiskIntelligence(
     label: "Risk intelligence",
     explanation: explanationParts.join(" "),
     dataPoints,
-    isInferred: analogueCount > 0 || false,
-    missingData: false,
+    isInferred: acceptedRisks.length === 0 || analogueCount > 0,
+    missingData: acceptedRisks.length === 0,
   };
 }
 
@@ -282,56 +292,55 @@ export function computeFeasibility(
   project: { expectedEndDate?: number; startDate?: number },
   documents: Array<{ documentType: string; verificationStatus: string; processingStatus: string }>,
 ): ComponentScore {
-  // Check for feasibility-related documents
   const feasibilityDocTypes = ["feasibility_report", "DPR", "EIA", "ESIA", "EMP", "SIA"];
   const feasibilityDocs = documents.filter((d) =>
     feasibilityDocTypes.includes(d.documentType),
   );
 
-  const verifiedFeasibility = feasibilityDocs.filter(
-    (d) => d.verificationStatus === "verified",
-  ).length;
+  const verifiedDocs = feasibilityDocs.filter((d) => d.verificationStatus === "verified");
+  const verifiedFeasibility = verifiedDocs.length;
   const completedFeasibility = feasibilityDocs.filter(
     (d) => d.processingStatus === "completed",
   ).length;
 
   const dataPoints: string[] = [];
-  let score = 50; // Baseline
+  let score = 0;
   let isInferred = false;
   let missingData = false;
 
   if (feasibilityDocs.length === 0) {
-    score = 30;
+    score = 0;
     dataPoints.push("feasibility_documents: none");
     missingData = true;
-  } else {
-    const hasDPR = feasibilityDocs.some((d) => d.documentType === "DPR");
-    const hasFeasibility = feasibilityDocs.some((d) => d.documentType === "feasibility_report");
-    const hasEIA = feasibilityDocs.some((d) => d.documentType === "EIA");
-
-    if (hasDPR) { score += 20; dataPoints.push("has_DPR: true"); }
-    if (hasFeasibility) { score += 15; dataPoints.push("has_feasibility_report: true"); }
-    if (hasEIA) { score += 10; dataPoints.push("has_EIA: true"); }
-
-    if (verifiedFeasibility > 0) {
-      score += 15;
-      dataPoints.push(`verified_feasibility_docs: ${verifiedFeasibility}`);
-    } else if (completedFeasibility > 0) {
-      score += 5;
-      dataPoints.push(`completed_feasibility_docs: ${completedFeasibility} (unverified)`);
-    }
-
+  } else if (verifiedFeasibility === 0) {
+    // Only unverified documents exist: cap provisional score at 35/100
+    score = Math.min(35, 10 + completedFeasibility * 8);
+    dataPoints.push(`completed_feasibility_docs: ${completedFeasibility} (unverified)`);
+    dataPoints.push("verified_feasibility_docs: 0");
     isInferred = true;
+    missingData = true;
+  } else {
+    const hasDPR = verifiedDocs.some((d) => d.documentType === "DPR");
+    const hasFeasibility = verifiedDocs.some((d) => d.documentType === "feasibility_report");
+    const hasEIA = verifiedDocs.some((d) => d.documentType === "EIA" || d.documentType === "ESIA");
+    const hasPlan = verifiedDocs.some((d) => d.documentType === "EMP" || d.documentType === "SIA");
+
+    score = 20; // Verified baseline
+    if (hasDPR) { score += 25; dataPoints.push("verified_DPR: true"); }
+    if (hasFeasibility) { score += 20; dataPoints.push("verified_feasibility_report: true"); }
+    if (hasEIA) { score += 20; dataPoints.push("verified_EIA_ESIA: true"); }
+    if (hasPlan) { score += 10; dataPoints.push("verified_EMP_SIA: true"); }
+    dataPoints.push(`verified_feasibility_docs: ${verifiedFeasibility}`);
   }
 
-  // Timeline feasibility
+  // Timeline feasibility (only adds small bonus if timeline is set)
   if (project?.expectedEndDate && project.startDate) {
     const durationMonths = (project.expectedEndDate - project.startDate) / (1000 * 60 * 60 * 24 * 30);
-    if (durationMonths > 0 && durationMonths < 60) { // Reasonable: < 5 years
-      score = Math.min(100, score + 5);
+    if (durationMonths > 0 && durationMonths < 60) {
+      score = Math.min(verifiedFeasibility === 0 ? 35 : 100, score + 5);
       dataPoints.push(`project_duration_months: ${durationMonths.toFixed(1)}`);
     } else if (durationMonths >= 60) {
-      score = Math.max(0, score - 10);
+      score = Math.max(0, score - 5);
       dataPoints.push(`project_duration_months: ${durationMonths.toFixed(1)} (long)`);
     }
     isInferred = true;
@@ -340,7 +349,12 @@ export function computeFeasibility(
   return {
     score: Math.round(Math.max(0, Math.min(100, score))),
     label: "Feasibility",
-    explanation: `Based on presence and verification status of DPR, feasibility reports, EIA/ESIA. Verified documents increase confidence. Missing feasibility documentation reduces score but not to zero (may be in progress).`,
+    explanation:
+      feasibilityDocs.length === 0
+        ? "No DPR, feasibility report, or EIA/ESIA uploaded yet. Missing documentation is flagged as missing data."
+        : verifiedFeasibility === 0
+          ? `${completedFeasibility} processed document(s) found, but 0 are officially verified. Provisional feasibility score is capped at 35/100 until verification.`
+          : `Based on ${verifiedFeasibility} verified feasibility/environmental document(s) and project timeline.`,
     dataPoints,
     isInferred,
     missingData,
@@ -353,7 +367,6 @@ export function computeEvidenceCompleteness(
   risks: Array<{ _id: string }>,
   evidenceItems: Array<{ evidenceType: string; verificationStatus: string }>,
 ): ComponentScore {
-  // Evidence items across all risks
   let totalEvidenceItems = 0;
   let verifiedEvidence = 0;
   let unverifiedEvidence = 0;
@@ -366,7 +379,6 @@ export function computeEvidenceCompleteness(
     evidenceTypes[ev.evidenceType] = (evidenceTypes[ev.evidenceType] || 0) + 1;
   }
 
-  // Also count citizen feedback as evidence
   totalEvidenceItems += feedback.length;
   for (const f of feedback) {
     if (f.verificationStatus === "verified") verifiedEvidence++;
@@ -377,21 +389,26 @@ export function computeEvidenceCompleteness(
   const dataPoints: string[] = [];
   let score = 0;
   let missingData = false;
-  const isInferred = true;
+  const isInferred = verifiedEvidence === 0;
 
   if (totalEvidenceItems === 0) {
-    score = 10;
+    score = 0;
     dataPoints.push("total_evidence_items: 0");
     missingData = true;
-  } else {
-    // Weighted by quality
-    const qualityScore = (verifiedEvidence * EVIDENCE_QUALITY_WEIGHTS.verified +
-      unverifiedEvidence * EVIDENCE_QUALITY_WEIGHTS.unverified) / totalEvidenceItems;
-    score = Math.round(qualityScore * 100);
-
-    // Diversity bonus
+  } else if (verifiedEvidence === 0) {
+    // Unverified evidence alone cannot produce a high completeness score
     const evidenceTypeCount = Object.values(evidenceTypes).filter((v) => v > 0).length;
-    score = Math.min(100, score + evidenceTypeCount * 5);
+    score = Math.min(30, 10 + evidenceTypeCount * 5);
+    missingData = true;
+    dataPoints.push(
+      `total_evidence: ${totalEvidenceItems}`,
+      `verified: 0, unverified: ${unverifiedEvidence}`,
+      `diversity_types: ${evidenceTypeCount}/4`,
+    );
+  } else {
+    const verifiedRatio = verifiedEvidence / totalEvidenceItems;
+    const evidenceTypeCount = Object.values(evidenceTypes).filter((v) => v > 0).length;
+    score = Math.min(100, Math.round(verifiedRatio * 80 + evidenceTypeCount * 5));
 
     dataPoints.push(
       `total_evidence: ${totalEvidenceItems}`,
@@ -404,7 +421,12 @@ export function computeEvidenceCompleteness(
   return {
     score,
     label: "Evidence completeness & confidence",
-    explanation: `${totalEvidenceItems} total evidence items (${verifiedEvidence} verified, ${unverifiedEvidence} unverified) across ${Object.values(evidenceTypes).filter((v) => v > 0).length} evidence types. Verified evidence weights more heavily. Missing evidence is flagged, not zeroed.`,
+    explanation:
+      totalEvidenceItems === 0
+        ? "No evidence items recorded yet. Missing evidence is flagged, not treated as positive."
+        : verifiedEvidence === 0
+          ? `${totalEvidenceItems} unverified evidence item(s) recorded, 0 verified. Score is capped at 30/100 until officials verify evidence.`
+          : `${verifiedEvidence} verified and ${unverifiedEvidence} unverified evidence items across ${Object.values(evidenceTypes).filter((v) => v > 0).length} source types.`,
     dataPoints,
     isInferred,
     missingData,

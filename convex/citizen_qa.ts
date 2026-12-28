@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { query, internalQuery, mutation, internalMutation } from "./_generated/server";
+import { action, query, internalQuery, mutation, internalMutation } from "./_generated/server";
 import { authComponent } from "./auth";
 import { internal } from "./_generated/api";
 import { requireRole, requireActiveUser } from "./access";
@@ -47,6 +47,7 @@ async function checkProjectAccess(
   const project = await db.get(projectId);
   if (!project) throw new Error("Project not found");
   if (project.ownerId === currentUser.authId) return "owner";
+  if (currentUser.role === "admin") return "none";
   const membership = (await db
     .query("project_members")
     .withIndex("project_user", (q: any) =>
@@ -635,7 +636,7 @@ function buildProjectFactSegments(
   return segments;
 }
 
-export const askProjectQuestion = mutation({
+export const prepareProjectQaContext = internalQuery({
   args: {
     projectId: v.id("projects"),
     question: v.string(),
@@ -649,8 +650,9 @@ export const askProjectQuestion = mutation({
     }
     const question = args.question.trim();
     if (question.length < 3) throw new Error("Please enter a question");
-    if (question.length > 1000)
+    if (question.length > 1000) {
       throw new Error("Question is too long (max 1000 characters)");
+    }
 
     const hourAgo = Date.now() - 60 * 60 * 1000;
     const recent = await ctx.db
@@ -666,82 +668,227 @@ export const askProjectQuestion = mutation({
     const department = project.departmentId
       ? await ctx.db.get(project.departmentId)
       : null;
-    const { entities, categories } = classifyQuestion(question);
-    const keywords = [
-      ...entities,
-      ...question
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((w: string) => w.length > 3),
-    ];
 
-    const segments = buildProjectFactSegments(project, department, question);
-    const docSources = await retrieveDocumentPassages(
-      ctx,
-      args.projectId,
-      keywords,
-      3,
-      true,
-    );
-    if (docSources.length > 0) {
-      segments.push({
-        text: `From public project documents: ${docSources.map((d) => d.passage).join("\n---\n")}`,
-        classification: "documented_fact",
-        sources: docSources,
-      });
-    }
-
-    const wantsHistory = categories.some((c) =>
-      [
-        "historical_analogy",
-        "risk_assessment",
-        "risk_mitigation",
-        "impact_analysis",
-      ].includes(c),
-    );
-    if (wantsHistory) {
-      const historical = await retrieveHistoricalEvidence(
-        ctx,
-        categories,
-        [],
-        3,
-      );
-      if (historical.length > 0) {
-        segments.push({
-          text: `Historical analogy from other projects (this does not mean the same will happen here): ${historical.map((h) => h.passage).join("\n---\n")}`,
-          classification: "historical_analogy",
-          sources: historical,
+    // 1. Public documents and chunks (isolated to projectId, visibility === "public" only)
+    const docs = await ctx.db
+      .query("documents")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect();
+    const publicChunks: Array<{
+      id: string;
+      title: string;
+      passage: string;
+      verificationStatus: string;
+    }> = [];
+    for (const doc of docs) {
+      if (doc.visibility !== "public") continue;
+      if (doc.processingStatus !== "completed" || !doc.totalChunks) continue;
+      const chunks = await ctx.db
+        .query("document_texts")
+        .withIndex("by_document_version", (q: any) =>
+          q.eq("documentId", doc._id).eq("documentVersion", doc.version),
+        )
+        .order("asc")
+        .take(30);
+      for (const ch of chunks) {
+        publicChunks.push({
+          id: doc._id,
+          title: doc.metadata?.title || doc.fileName,
+          passage: String(ch.text || "").slice(0, 900),
+          verificationStatus: doc.verificationStatus || "unverified",
         });
+        if (publicChunks.length >= 60) break;
       }
+      if (publicChunks.length >= 60) break;
     }
 
-    const supported = segments.filter(
-      (seg) => seg.classification !== "unsupported",
-    );
-    const insufficientEvidence = supported.length === 0;
-    const answer: AnswerSegment[] = insufficientEvidence
-      ? [{ text: UNAVAILABLE_TEXT, classification: "unsupported", sources: [] }]
-      : segments;
+    // 2. Project-isolated Knowledge Graph (non-PII infrastructure & risk entities)
+    const kgEntities = await ctx.db
+      .query("graph_entities")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .take(30);
+    const knowledgeGraph = kgEntities
+      .filter((e: any) => e.entityType !== "stakeholder")
+      .map((e: any) => ({
+        id: e._id,
+        title: e.name,
+        passage: `${e.entityType}: ${e.name}${e.description ? ` — ${e.description}` : ""}`,
+      }));
 
-    const createdAt = Date.now();
-    const historyId = await ctx.db.insert("qa_history", {
-      userAuthId: user.authId,
-      projectId: args.projectId,
-      question,
-      language: args.language,
-      answer,
-      insufficientEvidence,
-      createdAt,
-    });
+    // 3. Historical evidence summary candidates (never admin-only internal metadata)
+    const allHistorical = await ctx.db.query("historical_evidence").take(40);
+    const historicalEvidence = allHistorical.map((h: any) => ({
+      id: h._id,
+      title: h.title,
+      passage: String(h.content || "").slice(0, 500),
+      source: h.source,
+    }));
+
+    // 4. Conversation history for this user + project (last 4 turns)
+    const prevRows = await ctx.db
+      .query("qa_history")
+      .withIndex("by_user_project", (q: any) =>
+        q.eq("userAuthId", user.authId).eq("projectId", args.projectId),
+      )
+      .order("desc")
+      .take(4);
+    const conversationHistory = prevRows.reverse().map((r: any) => ({
+      question: r.question,
+      questionEn: r.englishQuestion || r.question,
+      language: r.language,
+      answerSummary: Array.isArray(r.answer)
+        ? r.answer.map((seg: any) => seg.text).join(" ").slice(0, 500)
+        : "",
+    }));
+
+    const place = [
+      project.location?.address,
+      project.city,
+      project.district,
+      project.state,
+    ]
+      .filter(Boolean)
+      .join(", ");
 
     return {
-      historyId,
-      projectId: args.projectId,
+      userAuthId: user.authId,
       question,
+      language: args.language,
+      project: {
+        id: project._id,
+        name: project.name,
+        description: project.description,
+        objectives: project.objectives,
+        expectedBenefits: project.expectedBenefits,
+        location: place || undefined,
+        affectedCommunities: project.affectedCommunities,
+        startDate: isoDate(project.startDate),
+        expectedEndDate: isoDate(project.expectedEndDate),
+        estimatedBudget: project.showBudgetPublicly ? project.estimatedBudget : null,
+        showBudgetPublicly: Boolean(project.showBudgetPublicly),
+        departmentName: department?.name,
+      },
+      documents: publicChunks,
+      knowledgeGraph,
+      historicalEvidence,
+      conversationHistory,
+    };
+  },
+});
+
+export const saveProjectQaHistory = internalMutation({
+  args: {
+    userAuthId: v.string(),
+    projectId: v.id("projects"),
+    question: v.string(),
+    englishQuestion: v.optional(v.string()),
+    language: languageValidator,
+    answer: v.any(),
+    insufficientEvidence: v.boolean(),
+    retrievalMethod: v.optional(v.string()),
+    modelName: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const createdAt = Date.now();
+    const historyId = await ctx.db.insert("qa_history", {
+      userAuthId: args.userAuthId,
+      projectId: args.projectId,
+      question: args.question,
+      englishQuestion: args.englishQuestion,
+      language: args.language,
+      answer: args.answer,
+      insufficientEvidence: args.insufficientEvidence,
+      retrievalMethod: args.retrievalMethod,
+      modelName: args.modelName,
+      createdAt,
+    });
+    return { historyId, createdAt };
+  },
+});
+
+export const askProjectQuestion = action({
+  args: {
+    projectId: v.id("projects"),
+    question: v.string(),
+    language: languageValidator,
+  },
+  handler: async (ctx: any, args): Promise<any> => {
+    const context = await ctx.runQuery(
+      internal.citizen_qa.prepareProjectQaContext,
+      {
+        projectId: args.projectId,
+        question: args.question,
+        language: args.language,
+      },
+    );
+
+    const ML_SERVICE_URL = process.env.ML_SERVICE_URL;
+    const ML_SERVICE_API_KEY = process.env.ML_SERVICE_API_KEY;
+    if (!ML_SERVICE_URL || !ML_SERVICE_API_KEY) {
+      throw new Error("AI question-answering service is not configured.");
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    let res: Response;
+    try {
+      res = await fetch(`${ML_SERVICE_URL}/qa`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ML_SERVICE_API_KEY}`,
+        },
+        body: JSON.stringify({
+          question: context.question,
+          language: context.language,
+          project: context.project,
+          documents: context.documents,
+          knowledgeGraph: context.knowledgeGraph,
+          historicalEvidence: context.historicalEvidence,
+          conversationHistory: context.conversationHistory,
+        }),
+        signal: controller.signal,
+      });
+    } catch {
+      throw new Error("The AI assistant is temporarily unavailable. Please try again.");
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!res.ok) {
+      throw new Error("The AI assistant could not answer right now. Please try again.");
+    }
+
+    const qaResult: any = await res.json();
+    const answer: AnswerSegment[] = Array.isArray(qaResult.answer) && qaResult.answer.length > 0
+      ? qaResult.answer
+      : [{ text: UNAVAILABLE_TEXT, classification: "unsupported", sources: [] }];
+    const insufficientEvidence = Boolean(qaResult.insufficientEvidence);
+
+    const saved = await ctx.runMutation(
+      internal.citizen_qa.saveProjectQaHistory,
+      {
+        userAuthId: context.userAuthId,
+        projectId: args.projectId,
+        question: context.question,
+        englishQuestion: typeof qaResult.englishQuestion === "string" ? qaResult.englishQuestion : undefined,
+        language: args.language,
+        answer,
+        insufficientEvidence,
+        retrievalMethod: typeof qaResult.retrievalMethod === "string" ? qaResult.retrievalMethod : undefined,
+        modelName: typeof qaResult.modelName === "string" ? qaResult.modelName : undefined,
+      },
+    );
+
+    return {
+      historyId: saved.historyId,
+      projectId: args.projectId,
+      question: context.question,
+      englishQuestion: qaResult.englishQuestion,
       language: args.language,
       answer,
       insufficientEvidence,
-      createdAt,
+      createdAt: saved.createdAt,
     };
   },
 });

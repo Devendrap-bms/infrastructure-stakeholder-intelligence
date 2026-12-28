@@ -2,6 +2,8 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, mutation, query } from "./_generated/server";
+import { citizenAlias } from "./access";
+import { writeAudit } from "./audit";
 import { authComponent } from "./auth";
 import { requireEvidenceReference } from "./evidenceReferences";
 import {
@@ -70,28 +72,12 @@ async function requireMitigationProjectAccess(
 ): Promise<any> {
   if (!allowedRoles.includes(currentUser.role)) {
     throw new Error(
-      "Unauthorized: Application role cannot perform this mitigation action",
+      "You don't have permission to perform this action on this project",
     );
   }
 
   const project = await ctx.db.get(projectId);
   if (!project) throw new Error("Project not found");
-
-  if (currentUser.role === "admin") return project;
-
-  if (currentUser.role === "department_admin") {
-    if (
-      !project.departmentId ||
-      currentUser.departmentId !== project.departmentId
-    ) {
-      throw new Error("Unauthorized: Department scope required");
-    }
-    return project;
-  }
-
-  if (currentUser.role === "analyst") {
-    return project;
-  }
 
   const accessLevel = await checkUserProjectRole(
     ctx,
@@ -99,7 +85,7 @@ async function requireMitigationProjectAccess(
     currentUser,
   );
   if (accessLevel === "none") {
-    throw new Error("Unauthorized: Project access required");
+    throw new Error("You don't have permission to access this project");
   }
 
   return project;
@@ -541,9 +527,56 @@ export const getRiskWithEvidence = query({
       }),
     );
 
+    // Get historical analogues linked to this risk. Auto-linked relationships
+    // carry linkedRiskId in their rationale; only those (plus manually created
+    // project-level links by owners/editors) are shown for this risk.
+    const historicalRelationships = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_project", (q: any) => q.eq("projectId", risk.projectId))
+      .filter((q: any) =>
+        q.eq(q.field("relationshipType"), "RELATED_TO")
+          .eq(q.field("targetType"), "historical_case"),
+      )
+      .collect();
+
+    const relevantRelationships = historicalRelationships.filter((rel: any) => {
+      if (rel.createdBy !== "system:historical-auto-link") return true;
+      let rationale: any = {};
+      try {
+        rationale = JSON.parse(rel.sourcePassage || "{}");
+      } catch {
+        return false;
+      }
+      return rationale.linkedRiskId === args.riskId;
+    });
+
+    const historicalAnalogues = await Promise.all(
+      relevantRelationships.map(async (rel: any) => {
+        const historical = await ctx.db.get("historical_evidence", rel.targetId);
+        if (!historical) return null;
+        let rationale: any = {};
+        try {
+          rationale = JSON.parse(rel.sourcePassage || "{}");
+        } catch {
+          rationale = {};
+        }
+        return {
+          relationshipId: rel._id,
+          historicalEvidence: historical,
+          matchScore: rel.confidence,
+          matchStrength: rationale.matchStrength,
+          matchingAttributes: rationale.matchingAttributes,
+          contributingFactors: rationale.contributingFactors,
+          autoLinked: rationale.autoLinked,
+          linkedRiskId: rationale.linkedRiskId,
+        };
+      }),
+    );
+
     return {
       risk,
       evidence: evidenceWithSources,
+      historicalAnalogues: historicalAnalogues.filter(Boolean),
       likelihood: risk.likelihood,
       impact: risk.impact,
       exposure: risk.exposure,
@@ -749,6 +782,147 @@ export const updateRiskStatus = mutation({
     };
 
     await ctx.db.patch(args.riskId, updates);
+    await ctx.db.patch(risk.projectId, { updatedAt: now });
+    await writeAudit(
+      ctx,
+      currentUser,
+      "risk.status_updated",
+      "project",
+      risk.projectId,
+      `Risk "${risk.title}" status updated to ${args.status}`,
+    );
+
+    return { success: true };
+  },
+});
+
+export const assessRiskFactors = mutation({
+  args: {
+    riskId: v.id("risks"),
+    likelihood: v.union(v.literal(1), v.literal(2), v.literal(3), v.literal(4), v.literal(5)),
+    impact: v.union(v.literal(1), v.literal(2), v.literal(3), v.literal(4), v.literal(5)),
+    exposure: v.union(v.literal(1), v.literal(2), v.literal(3), v.literal(4), v.literal(5)),
+    justification: v.string(),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const risk = await ctx.db.get("risks", args.riskId);
+    if (!risk) throw new Error("Risk not found");
+
+    const accessLevel = await checkUserProjectRole(ctx, risk.projectId, currentUser);
+    if (accessLevel === "none" || accessLevel === "viewer") {
+      throw new Error("You don't have permission to assess risks on this project");
+    }
+
+    const now = Date.now();
+    const inherentRiskScore = computeInherentRiskScore(
+      args.likelihood,
+      args.impact,
+      args.exposure,
+    );
+    const riskLevel = getRiskLevelFromScore(inherentRiskScore);
+
+    await ctx.db.patch(args.riskId, {
+      likelihood: args.likelihood,
+      impact: args.impact,
+      exposure: args.exposure,
+      inherentRiskScore,
+      riskLevel,
+      updatedAt: now,
+      auditTrail: [
+        ...risk.auditTrail,
+        {
+          action: "status_updated",
+          performedBy: currentUser.authId,
+          performedAt: now,
+          notes: `Official severity assessment (L=${args.likelihood}, I=${args.impact}, E=${args.exposure} -> ${inherentRiskScore}, ${riskLevel}): ${args.justification.trim()}`,
+          previousValue: risk.riskLevel,
+          newValue: riskLevel,
+        },
+      ],
+    });
+    await ctx.db.patch(risk.projectId, { updatedAt: now });
+    await writeAudit(
+      ctx,
+      currentUser,
+      "risk.assessed",
+      "project",
+      risk.projectId,
+      `Assessed risk "${risk.title}" (${riskLevel}, score ${inherentRiskScore})`,
+    );
+
+    return { success: true, inherentRiskScore, riskLevel };
+  },
+});
+
+export const reviewEvidenceItem = mutation({
+  args: {
+    evidenceItemId: v.id("evidence_items"),
+    verificationStatus: v.union(v.literal("verified"), v.literal("unverified")),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    const ev = await ctx.db.get("evidence_items", args.evidenceItemId);
+    if (!ev) throw new Error("Evidence item not found");
+
+    const risk = await ctx.db.get("risks", ev.riskId);
+    if (!risk) throw new Error("Risk not found");
+
+    const accessLevel = await checkUserProjectRole(ctx, risk.projectId, currentUser);
+    if (accessLevel === "none" || accessLevel === "viewer") {
+      throw new Error("You don't have permission to review evidence on this project");
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(args.evidenceItemId, {
+      verificationStatus: args.verificationStatus,
+      evidenceStrength: args.verificationStatus,
+    });
+
+    if (args.verificationStatus === "verified") {
+      const existing = await ctx.db
+        .query("evidence_verifications")
+        .withIndex("by_evidence", (q: any) => q.eq("evidenceRef", ev.evidenceRef))
+        .first();
+      if (!existing) {
+        const refType =
+          ev.evidenceType === "DOCUMENTED"
+            ? "document"
+            : ev.evidenceType === "CITIZEN_VOICE"
+              ? "citizen_feedback"
+              : "historical_evidence";
+        await ctx.db.insert("evidence_verifications", {
+          evidenceRef: ev.evidenceRef,
+          evidenceType: refType,
+          verifiedBy: currentUser.authId,
+          verifiedAt: now,
+          notes: args.notes?.trim() || "Verified during official risk evidence review",
+        });
+      }
+    }
+
+    await ctx.db.patch(risk._id, {
+      updatedAt: now,
+      auditTrail: [
+        ...risk.auditTrail,
+        {
+          action: "status_updated",
+          performedBy: currentUser.authId,
+          performedAt: now,
+          notes: `Evidence ${args.evidenceItemId} marked ${args.verificationStatus}${args.notes ? `: ${args.notes.trim()}` : ""}`,
+        },
+      ],
+    });
+    await ctx.db.patch(risk.projectId, { updatedAt: now });
+    await writeAudit(
+      ctx,
+      currentUser,
+      `evidence.${args.verificationStatus}`,
+      "project",
+      risk.projectId,
+      `Evidence item on "${risk.title}" marked ${args.verificationStatus}`,
+    );
 
     return { success: true };
   },
@@ -2505,13 +2679,243 @@ export const getProjectRiskIntelligence = query({
   },
 });
 
+export const getProjectRiskIntelligenceDetails = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx: any, args: { projectId: Id<"projects"> }) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.role === "citizen") {
+      throw new Error("You don't have permission to access this project");
+    }
+    const accessLevel = await checkUserProjectRole(ctx, args.projectId, currentUser);
+    if (accessLevel === "none") {
+      throw new Error("You don't have permission to access this project");
+    }
+
+    const project = await ctx.db.get("projects", args.projectId);
+    if (!project) throw new Error("Project not found");
+
+    const department = project.departmentId
+      ? await ctx.db.get("departments", project.departmentId)
+      : null;
+
+    const allRisks = await ctx.db
+      .query("risks")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect();
+
+    const allDocuments = await ctx.db
+      .query("documents")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect();
+    const docMap = new Map<string, any>(allDocuments.map((d: any) => [d._id, d]));
+
+    const allEvidenceItems: any[] = [];
+    const seenEvidenceIds = new Set<string>();
+    const evidenceByRisk = new Map<string, any[]>();
+
+    for (const risk of allRisks) {
+      const items = await ctx.db
+        .query("evidence_items")
+        .withIndex("by_risk", (q: any) => q.eq("riskId", risk._id))
+        .collect();
+      const enriched = await Promise.all(
+        items.map(async (ev: any) => {
+          let sourceTitle = "Source record";
+          if (ev.evidenceType === "DOCUMENTED") {
+            const doc = docMap.get(ev.evidenceRef);
+            sourceTitle = doc?.fileName || doc?.documentType || "Project document";
+          } else if (ev.evidenceType === "CITIZEN_VOICE") {
+            sourceTitle = "Citizen feedback submission";
+          } else if (ev.evidenceType === "HISTORICAL_ANALOG") {
+            const hist = await ctx.db.get("historical_evidence", ev.evidenceRef);
+            sourceTitle = hist?.title || "Historical infrastructure case";
+          }
+          return {
+            ...ev,
+            riskTitle: risk.title,
+            riskCategory: risk.category,
+            sourceTitle,
+          };
+        }),
+      );
+      evidenceByRisk.set(risk._id, enriched);
+      for (const item of enriched) {
+        if (!seenEvidenceIds.has(item._id)) {
+          seenEvidenceIds.add(item._id);
+          allEvidenceItems.push(item);
+        }
+      }
+    }
+
+    const allMitigations = await ctx.db.query("risk_mitigations").collect();
+    const riskIds = new Set(allRisks.map((r: any) => r._id));
+    const projectMitigations = allMitigations
+      .filter((m: any) => riskIds.has(m.riskId))
+      .map((m: any) => {
+        const risk = allRisks.find((r: any) => r._id === m.riskId);
+        return {
+          ...m,
+          riskTitle: risk?.title || "Project risk",
+          riskCategory: risk?.category || "technical",
+          responsibleDepartment: department?.name || "Assigned department",
+        };
+      });
+
+    const historicalRels = await ctx.db
+      .query("graph_relationships")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .filter((q: any) =>
+        q.and(
+          q.eq(q.field("targetType"), "historical_case"),
+          q.or(
+            q.eq(q.field("relationshipType"), "RELATED_TO"),
+            q.eq(q.field("relationshipType"), "ASSOCIATED_WITH"),
+          ),
+        ),
+      )
+      .collect();
+
+    const historicalCases = (
+      await Promise.all(
+        historicalRels.map(async (rel: any) => {
+          const hist = await ctx.db.get("historical_evidence", rel.targetId);
+          if (!hist) return null;
+          let rationale: any = {};
+          try {
+            if (rel.sourcePassage) rationale = JSON.parse(rel.sourcePassage);
+          } catch {
+            // ignore
+          }
+          return {
+            _id: hist._id,
+            title: hist.title,
+            description: hist.description,
+            source: hist.source,
+            date: hist.date,
+            location: hist.location,
+            relatedCategories: hist.relatedCategories || [],
+            infrastructureTypes: hist.infrastructureTypes || [],
+            costOverrunPct: hist.cost_overrun_pct ?? null,
+            delayMonths: hist.delay_months ?? null,
+            matchScore: rationale.matchScore ?? rel.confidence ?? 0,
+            matchStrength: rationale.matchStrength ?? "moderate",
+            matchingAttributes: rationale.matchingAttributes ?? [],
+            contributingFactors: rationale.contributingFactors ?? [],
+            provenance: "HISTORICAL_ANALOG" as const,
+            verificationStatus: "unverified" as const,
+          };
+        }),
+      )
+    )
+      .filter(Boolean)
+      .sort((a: any, b: any) => b.matchScore - a.matchScore);
+
+    const rawFeedback = await ctx.db
+      .query("citizen_feedback")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .collect();
+
+    const citizenFeedback = rawFeedback
+      .sort((a: any, b: any) => b.submittedAt - a.submittedAt)
+      .map((f: any) => ({
+        _id: f._id,
+        citizenAlias: citizenAlias(args.projectId, f.submittedBy),
+        originalContent: f.content,
+        translatedContent: f.translatedContent ?? null,
+        language: f.language,
+        detectedLanguage: f.detectedLanguage ?? f.language,
+        translationStatus: f.translationStatus ?? "not_needed",
+        category: f.category ?? "unclassified",
+        urgency: f.urgency ?? "UNKNOWN",
+        confidence: f.confidence ?? null,
+        humanReviewStatus: f.humanReviewStatus,
+        verificationStatus: f.verificationStatus ?? "unverified",
+        submittedAt: f.submittedAt,
+      }));
+
+    const auditLogs = await ctx.db
+      .query("audit_logs")
+      .withIndex("by_entity", (q: any) =>
+        q.eq("entityType", "project").eq("entityId", args.projectId),
+      )
+      .order("desc")
+      .take(40);
+
+    const priorityReviews = await ctx.db
+      .query("priority_reviews")
+      .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
+      .order("desc")
+      .take(20);
+
+    const riskAuditEvents = allRisks.flatMap((r: any) =>
+      (r.auditTrail || []).map((a: any) => ({
+        timestamp: a.performedAt,
+        source: "risk",
+        title: r.title,
+        action: a.action,
+        notes: a.notes || `Status: ${r.status}`,
+      })),
+    );
+
+    const assessmentHistory = [
+      ...auditLogs.map((l: any) => ({
+        timestamp: l.createdAt,
+        source: "audit",
+        title: l.action,
+        action: l.action,
+        notes: l.summary,
+      })),
+      ...priorityReviews.map((pr: any) => ({
+        timestamp: pr.reviewedAt,
+        source: "priority",
+        title: `Priority ${pr.reviewStatus}`,
+        action: pr.reviewStatus,
+        notes: `Score ${pr.originalScore}/100 — ${pr.notes || pr.originalRecommendation}`,
+      })),
+      ...riskAuditEvents,
+    ]
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, 60);
+
+    const canEdit =
+      accessLevel === "owner" ||
+      accessLevel === "editor";
+
+    return {
+      project: {
+        ...project,
+        departmentName: department?.name ?? null,
+      },
+      canEdit,
+      risks: allRisks.map((r: any) => ({
+        ...r,
+        evidence: evidenceByRisk.get(r._id) || [],
+        mitigations: projectMitigations.filter((m: any) => m.riskId === r._id),
+      })),
+      evidenceItems: allEvidenceItems,
+      historicalCases,
+      citizenFeedback,
+      mitigations: projectMitigations,
+      documents: allDocuments.map((d: any) => ({
+        _id: d._id,
+        fileName: d.fileName,
+        documentType: d.documentType,
+        processingStatus: d.processingStatus,
+        verificationStatus: d.verificationStatus,
+        uploadedAt: d.uploadedAt,
+      })),
+      assessmentHistory,
+    };
+  },
+});
+
 /**
  * Historical analogue matching thresholds and weights
  * Strong match: score >= 0.7 (high attribute overlap)
  * Moderate match: score >= 0.4 (some attribute overlap)
  * Weak match: score >= 0.2 (minimal attribute overlap)
  */
-const MATCH_THRESHOLDS = {
+export const MATCH_THRESHOLDS = {
   STRONG: 0.7,
   MODERATE: 0.4,
   WEAK: 0.2,
@@ -2563,8 +2967,8 @@ export function computeHistoricalMatchScore(
       target.every((part, offset) => terms[index + offset] === part),
     );
   };
-  const projectText = `${project.name || ""} ${project.description || ""}`;
-  const projectAddress = project.location?.address || "";
+  const projectText = `${project.name || ""} ${project.description || ""} ${project.projectType || ""} ${project.category || ""}`;
+  const projectAddress = `${project.location?.address || ""} ${project.state || ""} ${project.district || ""} ${project.city || ""}`;
   const matchingInfrastructure = (historical.infrastructureTypes || []).find(
     (type: string) =>
       (HISTORICAL_INFRASTRUCTURE_TERMS[type] || []).some((term) =>
@@ -2582,16 +2986,18 @@ export function computeHistoricalMatchScore(
     };
   }
 
-  totalScore += 0.55;
+  totalScore += 0.45;
   matchingAttributes.push("infrastructureType");
   contributingFactors.push({
     attribute: "infrastructureType",
-    score: 0.55,
-    reasoning: `Project title/description contains an explicit ${matchingInfrastructure} term.`,
+    score: 0.45,
+    reasoning: `Project title/description matches ${matchingInfrastructure} infrastructure type.`,
   });
 
   const stateMatch = (historical.content || "").match(/^State:\s*([^\r\n]+)/im);
   const historicalState = stateMatch?.[1]?.trim();
+  const cityMatch = (historical.content || "").match(/^City:\s*([^\r\n]+)/im);
+  const historicalCity = cityMatch?.[1]?.trim();
   if (
     historicalState &&
     historicalState.toLowerCase() !== "unknown" &&
@@ -2602,7 +3008,41 @@ export function computeHistoricalMatchScore(
     contributingFactors.push({
       attribute: "state",
       score: 0.25,
-      reasoning: `Project address and historical source both identify ${historicalState}.`,
+      reasoning: `Project address and historical source both identify state ${historicalState}.`,
+    });
+  } else if (
+    historicalCity &&
+    historicalCity.toLowerCase() !== "unknown" &&
+    containsTerm(projectAddress, historicalCity)
+  ) {
+    totalScore += 0.25;
+    matchingAttributes.push("city");
+    contributingFactors.push({
+      attribute: "city",
+      score: 0.25,
+      reasoning: `Project address and historical source both identify city ${historicalCity}.`,
+    });
+  }
+
+  // Context/risk category overlap (only counted after infrastructureType matched)
+  const categorySignals: Record<string, string[]> = {
+    environmental: ["environment", "pollution", "water", "drainage", "flood", "forest", "emission", "waste"],
+    social: ["community", "displacement", "resettlement", "public", "health", "safety", "water", "housing"],
+    technical: ["construction", "engineering", "bridge", "road", "rail", "tunnel", "substation", "quality"],
+    financial: ["cost", "budget", "overrun", "crore", "expenditure", "funding"],
+    legal: ["land acquisition", "clearance", "permit", "compliance", "approval", "delay"],
+  };
+  const matchedCategories = (historical.relatedCategories || []).filter((cat: string) =>
+    (categorySignals[cat] || []).some((sig) => containsTerm(projectText, sig)),
+  );
+  if (matchedCategories.length > 0) {
+    const catScore = Math.min(0.15, matchedCategories.length * 0.075);
+    totalScore += catScore;
+    matchingAttributes.push("riskCategoryContext");
+    contributingFactors.push({
+      attribute: "riskCategoryContext",
+      score: catScore,
+      reasoning: `Shared infrastructure risk context (${matchedCategories.join(", ")}).`,
     });
   }
 
@@ -2618,7 +3058,7 @@ export function computeHistoricalMatchScore(
     const yearsApart =
       Math.abs(projectDate - historicalDate) / (365.25 * 24 * 60 * 60 * 1000);
     if (yearsApart <= 5) {
-      const dateScore = 0.2 * (1 - yearsApart / 5);
+      const dateScore = 0.15 * (1 - yearsApart / 5);
       totalScore += dateScore;
       matchingAttributes.push("completionDate");
       contributingFactors.push({

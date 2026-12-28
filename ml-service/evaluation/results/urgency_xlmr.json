@@ -1,0 +1,316 @@
+{
+  "task": "urgency",
+  "model_tag": "xlmr",
+  "hf_model_name": "FacebookAI/xlm-roberta-base",
+  "checkpoint_dir": "ml-service\\models\\urgency\\xlmr",
+  "device": "cuda",
+  "cuda_gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "hyperparameters": {
+    "seed": 42,
+    "batch_size": 8,
+    "grad_accum": 4,
+    "effective_batch_size": 32,
+    "learning_rate": 2e-05,
+    "epochs": 3,
+    "max_length": 160,
+    "fp16": true
+  },
+  "train_seconds": 1320.23,
+  "best_val_macro_f1": 1.0,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.4894,
+      "val_macro_f1": 0.99,
+      "val_accuracy": 0.9963
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.0111,
+      "val_macro_f1": 1.0,
+      "val_accuracy": 1.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.0029,
+      "val_macro_f1": 1.0,
+      "val_accuracy": 1.0
+    }
+  ],
+  "test_overall": {
+    "status": "EVALUATED",
+    "support": 1614,
+    "macro_f1": 1.0,
+    "weighted_f1": 1.0,
+    "micro_f1": 1.0,
+    "accuracy": 1.0,
+    "precision_macro": 1.0,
+    "recall_macro": 1.0,
+    "per_class": {
+      "CRITICAL": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 22
+      },
+      "HIGH": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 93
+      },
+      "LOW": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 764
+      },
+      "MEDIUM": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 735
+      }
+    },
+    "confusion_matrix": [
+      [
+        22,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        93,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        764,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        735
+      ]
+    ],
+    "labels": [
+      "CRITICAL",
+      "HIGH",
+      "LOW",
+      "MEDIUM"
+    ]
+  },
+  "test_by_source": {
+    "nyc_311": {
+      "status": "EVALUATED",
+      "support": 189,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "per_class": {
+        "CRITICAL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 22
+        },
+        "HIGH": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 84
+        },
+        "LOW": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 25
+        },
+        "MEDIUM": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 58
+        }
+      },
+      "confusion_matrix": [
+        [
+          22,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          84,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          25,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          58
+        ]
+      ],
+      "labels": [
+        "CRITICAL",
+        "HIGH",
+        "LOW",
+        "MEDIUM"
+      ]
+    },
+    "synthetic_template_generated": {
+      "status": "EVALUATED",
+      "support": 1425,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.75,
+      "recall_macro": 0.75,
+      "per_class": {
+        "CRITICAL": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "HIGH": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 9
+        },
+        "LOW": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 739
+        },
+        "MEDIUM": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 677
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          739,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          677
+        ]
+      ],
+      "labels": [
+        "CRITICAL",
+        "HIGH",
+        "LOW",
+        "MEDIUM"
+      ]
+    }
+  },
+  "test_by_language": {
+    "unknown": {
+      "status": "EVALUATED",
+      "support": 1614,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "per_class": {
+        "CRITICAL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 22
+        },
+        "HIGH": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 93
+        },
+        "LOW": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 764
+        },
+        "MEDIUM": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 735
+        }
+      },
+      "confusion_matrix": [
+        [
+          22,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          93,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          764,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          735
+        ]
+      ],
+      "labels": [
+        "CRITICAL",
+        "HIGH",
+        "LOW",
+        "MEDIUM"
+      ]
+    }
+  }
+}

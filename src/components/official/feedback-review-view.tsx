@@ -143,14 +143,24 @@ export function FeedbackReviewView() {
 
       <section
         aria-labelledby="content"
-        className="flex flex-col gap-2 rounded-md border border-border bg-card p-4 md:p-6"
+        className="flex flex-col gap-3 rounded-md border border-border bg-card p-4 md:p-6"
       >
         <h2 id="content" className="text-lg font-semibold">
-          What the citizen wrote
+          What the citizen wrote (original submission preserved)
         </h2>
         <p className="whitespace-pre-line text-sm" lang={f.language}>
           {f.content}
         </p>
+        {(f as any).translatedContent ? (
+          <div className="mt-2 rounded-md border border-border bg-muted/40 p-3">
+            <p className="text-xs font-medium text-muted-foreground mb-1">
+              English translation ({(f as any).translationStatus ?? "completed"})
+            </p>
+            <p className="whitespace-pre-line text-sm">
+              {(f as any).translatedContent}
+            </p>
+          </div>
+        ) : null}
       </section>
 
       <section
@@ -159,7 +169,7 @@ export function FeedbackReviewView() {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="classification" className="text-lg font-semibold">
-            Classification
+            Classification &amp; Urgency
           </h2>
           {method ? (
             <MethodBadge
@@ -168,7 +178,7 @@ export function FeedbackReviewView() {
           ) : null}
         </div>
         {f.classificationStatus === "completed" ? (
-          <dl className="grid gap-4 sm:grid-cols-2">
+          <dl className="grid gap-4 sm:grid-cols-3">
             <div className="flex flex-col gap-0.5">
               <dt className="text-xs text-muted-foreground">Suggested topic</dt>
               <dd className="text-sm font-medium">
@@ -176,6 +186,12 @@ export function FeedbackReviewView() {
                 {f.confidence != null
                   ? ` (${Math.round(f.confidence * 100)}% confidence)`
                   : ""}
+              </dd>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <dt className="text-xs text-muted-foreground">Urgency</dt>
+              <dd className="text-sm font-medium">
+                {(f as any).urgency ?? "UNKNOWN"}
               </dd>
             </div>
             <div className="flex flex-col gap-0.5">

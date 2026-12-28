@@ -1805,16 +1805,26 @@ class TestConcurrentHeartbeatAndRecovery(unittest.TestCase):
 
     def test_heartbeat_failure_stops_chunk_writes(self):
         """Heartbeat failure stops further chunk persistence."""
+        import threading
         metrics = extract_worker.WorkerMetrics()
         mock_convex = MagicMock()
-        # Heartbeat fails (stale worker), then processor tries to write chunk
-        mock_convex.mutation.side_effect = [
-            {"success": True, "documentId": "doc-123", "processingAttempt": 1},  # claim
-            extract_worker.StaleWorkerError("Stale worker detected"),  # heartbeat
-            {"success": True, "documentId": "doc-123"},  # setTotalChunks
-            {"success": True, "chunkId": "chunk-1", "updated": False},  # storeChunk
-            {"success": True, "documentId": "doc-123"},  # markCompleted
-        ]
+        heartbeat_failed = threading.Event()
+        self.config.heartbeat_interval = 0.05
+
+        def mutation_side_effect(name, args=None):
+            if "claimDocument" in name:
+                return {"success": True, "documentId": "doc-123", "processingAttempt": 1}
+            if "renewProcessingLease" in name or "heartbeat" in name:
+                heartbeat_failed.set()
+                raise extract_worker.StaleWorkerError("Stale worker detected")
+            if "setDocumentTotalChunks" in name:
+                heartbeat_failed.wait(timeout=2.0)
+                return {"success": True, "documentId": "doc-123"}
+            if "storeDocumentTextChunk" in name:
+                return {"success": True, "chunkId": "chunk-1", "updated": False}
+            return {"success": True, "documentId": "doc-123"}
+
+        mock_convex.mutation.side_effect = mutation_side_effect
         mock_convex.query.return_value = {
             "downloadUrl": "https://storage.example.com/doc.pdf",
             "document": {"_id": "doc-123", "version": 1, "processingAttempt": 1},

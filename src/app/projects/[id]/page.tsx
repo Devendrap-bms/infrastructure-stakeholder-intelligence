@@ -717,11 +717,20 @@ export default function ProjectDetailPage() {
   const projectId = params.id as any;
 
   const project = useQuery(api.projects.getProject, { projectId });
-  const documents = useQuery(api.documents.listProjectDocuments, { projectId });
-  const feedback = useQuery(api.citizen_feedback.listProjectFeedback, { projectId: projectId as any, limit: 50 });
-  const concerns = useQuery(api.citizen_feedback.getGroupedConcerns, { projectId, limit: 20 });
+  const documents = useQuery(
+    api.documents.listProjectDocuments,
+    project ? { projectId } : "skip",
+  );
+  const feedback = useQuery(
+    api.citizen_feedback.listProjectFeedback,
+    project ? { projectId: projectId as any, limit: 50 } : "skip",
+  );
+  const concerns = useQuery(
+    api.citizen_feedback.getGroupedConcerns,
+    project ? { projectId, limit: 20 } : "skip",
+  );
 
-  if (!project) {
+  if (project === undefined) {
     return (
       <div className="space-y-6">
         <div className="grid gap-4 md:grid-cols-4">
@@ -732,6 +741,24 @@ export default function ProjectDetailPage() {
         </div>
         <Skeleton className="h-96 w-full" />
       </div>
+    );
+  }
+
+  if (project === null) {
+    return (
+      <Card>
+        <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+          <p className="text-lg font-medium">
+            You don&apos;t have permission to access this project
+          </p>
+          <p className="text-sm text-muted-foreground">
+            This project may not exist, or you are not authorized to view it.
+          </p>
+          <Button variant="outline" onClick={() => router.back()}>
+            Go back
+          </Button>
+        </CardContent>
+      </Card>
     );
   }
 
