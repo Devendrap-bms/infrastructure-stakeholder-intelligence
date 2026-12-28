@@ -534,8 +534,10 @@ export const getRiskWithEvidence = query({
       .query("graph_relationships")
       .withIndex("by_project", (q: any) => q.eq("projectId", risk.projectId))
       .filter((q: any) =>
-        q.eq(q.field("relationshipType"), "RELATED_TO")
-          .eq(q.field("targetType"), "historical_case"),
+        q.and(
+          q.eq(q.field("relationshipType"), "RELATED_TO"),
+          q.eq(q.field("targetType"), "historical_case"),
+        ),
       )
       .collect();
 

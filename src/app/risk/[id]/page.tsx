@@ -110,7 +110,7 @@ const historicalAnalogues = riskData?.historicalAnalogues || [];
       <div className="space-y-6">
         <div className="flex justify-between items-center">
           <h1 className="text-2xl font-bold">Risk Detail</h1>
-          <Button variant="outline" onClick={() => router.push("/risk")}>
+          <Button variant="outline" onClick={() => router.push(`/admin/projects/${risk.projectId}`)}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
           </Button>
@@ -205,7 +205,7 @@ const historicalAnalogues = riskData?.historicalAnalogues || [];
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => router.push("/risk")}>
+          <Button variant="ghost" size="icon" onClick={() => router.push(`/admin/projects/${risk.projectId}`)}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -213,7 +213,7 @@ const historicalAnalogues = riskData?.historicalAnalogues || [];
             <p className="text-muted-foreground text-sm">Risk ID: {risk._id}</p>
           </div>
         </div>
-        <Button variant="outline" onClick={() => router.push("/risk")}>
+        <Button variant="outline" onClick={() => router.push(`/admin/projects/${risk.projectId}`)}>
           Back to Risks
         </Button>
       </div>
