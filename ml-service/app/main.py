@@ -5,14 +5,18 @@ Provides endpoints for:
 - Concern classification (/classify)
 - Entity extraction (/extract)
 - Combined analysis (/analyze)
+- Text extraction (/extract-text) - PDF/DOCX/TXT processing
 
-Phase 0-3: Models NOT loaded, inference endpoints return 503.
+Phase 0-3: Models NOT loaded, inference endpoints return keyword-based fallback.
 Phase 4+: Models will be loaded here.
 
 Architecture:
 - app/schemas.py: Pydantic request/response models
 - app/routes.py: API route handlers
 - app/model_service.py: Model interface abstraction
+- app/extractors/pdf_extractor.py: PDF text extraction
+- app/extractors/docx_extractor.py: DOCX text extraction
+- app/extractors/txt_extractor.py: Plain text extraction
 """
 
 import asyncio
@@ -40,12 +44,17 @@ app = FastAPI(
     description="""
     ML Service API for infrastructure stakeholder analysis.
 
-    **Note:** In Phase 0-3, inference endpoints return 503 (models not loaded).
-    Models are implemented in Phase 3 after data labeling and training.
+    **Note:** In Phase 0-3, this service uses keyword-based fallback and pattern-based
+    extraction (no trained models loaded).
 
     Supported languages: en, te, te-Latn, kn, kn-Latn
+
+    **Text Extraction** - PDF, DOCX, TXT extraction uses free/open-source libraries:
+    - pypdf (via `pypdf` package) for PDF text extraction
+    - python-docx for DOCX text extraction
+    - Standard Python for TXT files
     """,
-    version="0.1.0",
+    version="1.0.0",
     lifespan=lifespan,
 )
 

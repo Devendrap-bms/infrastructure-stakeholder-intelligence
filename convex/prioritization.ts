@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { query, mutation } from "./_generated/server";
+import { listAccessibleProjects } from "./access";
 import { authComponent } from "./auth";
 import {
   PRIORITIZATION_WEIGHTS,
@@ -83,7 +84,9 @@ async function checkProjectAccess(
   const db = (ctx as any).db;
   const project = await db.get(projectId);
   if (!project) throw new Error("Project not found");
+  if (currentUser.role === "citizen") return "none";
   if (project.ownerId === currentUser.authId) return "owner";
+  if (currentUser.role === "admin") return "none";
   const membership = (await db
     .query("project_members")
     .withIndex("project_user", (q: any) =>
@@ -106,26 +109,12 @@ async function requirePrioritizationOfficial(
     currentUser.role !== "analyst"
   ) {
     throw new Error(
-      "Unauthorized: Official role required for prioritization",
+      "You don't have permission to access this project",
     );
   }
 
   const project = await ctx.db.get(projectId);
   if (!project) throw new Error("Project not found");
-
-  if (currentUser.role === "admin" || currentUser.role === "analyst") {
-    return;
-  }
-
-  if (currentUser.role === "department_admin") {
-    if (
-      !project.departmentId ||
-      currentUser.departmentId !== project.departmentId
-    ) {
-      throw new Error("Unauthorized: Department scope required");
-    }
-    return;
-  }
 
   const accessLevel = await checkProjectAccess(
     ctx,
@@ -179,13 +168,20 @@ async function computeRiskIntelligenceConvex(ctx: any, projectId: string): Promi
     .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
     .collect();
 
-  // Also get historical analogues linked to this project via RELATED_TO relationships
+  // Also get historical analogues linked to this project via RELATED_TO or ASSOCIATED_WITH relationships
   // These provide HISTORICAL_ANALOG evidence but remain unverified
   const historicalRelationships = await ctx.db
     .query("graph_relationships")
     .withIndex("by_project", (q: any) => q.eq("projectId", projectId))
-    .filter((q: any) => q.eq(q.field("relationshipType"), "RELATED_TO"))
-    .filter((q: any) => q.eq(q.field("targetType"), "historical_case"))
+    .filter((q: any) =>
+      q.and(
+        q.eq(q.field("targetType"), "historical_case"),
+        q.or(
+          q.eq(q.field("relationshipType"), "RELATED_TO"),
+          q.eq(q.field("relationshipType"), "ASSOCIATED_WITH"),
+        ),
+      ),
+    )
     .collect();
 
   // Fetch the actual historical evidence for each relationship
@@ -207,6 +203,7 @@ async function computeRiskIntelligenceConvex(ctx: any, projectId: string): Promi
 
   return computeRiskIntelligence(
     risks.map((r: any) => ({
+      _id: r._id,
       riskLevel: r.riskLevel,
       status: r.status,
       inherentRiskScore: r.inherentRiskScore,
@@ -366,45 +363,7 @@ export const getPrioritizedProjects = query({
       );
     }
 
-    let accessibleProjects: any[] = [];
-    if (currentUser.role === "admin" || currentUser.role === "analyst") {
-      accessibleProjects = await ctx.db.query("projects").collect();
-    } else if (currentUser.role === "department_admin") {
-      if (!currentUser.departmentId) {
-        accessibleProjects = [];
-      } else {
-        accessibleProjects = await ctx.db
-          .query("projects")
-          .withIndex("by_department", (q: any) =>
-            q.eq("departmentId", currentUser.departmentId),
-          )
-          .collect();
-      }
-    } else {
-      const user = currentUser;
-      const ownedProjects = await ctx.db
-        .query("projects")
-        .withIndex("by_owner", (q: any) => q.eq("ownerId", user.authId))
-        .collect();
-      const memberships = await ctx.db
-        .query("project_members")
-        .withIndex("user_projects", (q: any) =>
-          q.eq("userId", user.authId),
-        )
-        .collect();
-      const memberProjectIds = memberships.map((m: any) => m.projectId);
-      let memberProjects: any[] = [];
-      if (memberProjectIds.length > 0) {
-        const allProjects = await ctx.db.query("projects").collect();
-        memberProjects = allProjects.filter((p: any) =>
-          memberProjectIds.includes(p._id),
-        );
-      }
-      const projectMap = new Map();
-      for (const p of ownedProjects) projectMap.set(p._id, p);
-      for (const p of memberProjects) projectMap.set(p._id, p);
-      accessibleProjects = Array.from(projectMap.values());
-    }
+    const accessibleProjects = await listAccessibleProjects(ctx, currentUser);
 
     // Filter drafts if requested
     const projectsToRank = args.includeDrafts
@@ -676,15 +635,14 @@ export const getAllProjectsPrioritization = query({
   handler: async (ctx: any, args) => {
     const currentUser = await checkUserAuthorized(ctx);
 
-    // Only admins can see all projects cross-project
-    if (currentUser.role !== "admin") {
-      throw new Error("Unauthorized: Admin access required for cross-project view");
+    if (currentUser.role === "citizen") {
+      throw new Error("You don't have permission to access this resource");
     }
 
-    const allProjects = await ctx.db.query("projects").collect();
+    const accessibleProjects = await listAccessibleProjects(ctx, currentUser);
     const projectsToRank = args.includeDrafts
-      ? allProjects
-      : allProjects.filter((p: any) => PUBLIC_STATUSES.includes(p.status as any));
+      ? accessibleProjects
+      : accessibleProjects.filter((p: any) => PUBLIC_STATUSES.includes(p.status as any));
 
     const results = await Promise.all(
       projectsToRank.map(async (project: any) => {
@@ -705,6 +663,151 @@ export const getAllProjectsPrioritization = query({
 
     return {
       projects: limited,
+      total: ranked.length,
+      generatedAt: Date.now(),
+    };
+  },
+});
+
+function formatUniqueLocation(project: any): string {
+  const raw = [
+    project.location?.address,
+    project.city,
+    project.district,
+    project.state,
+  ].filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw) {
+    const trimmed = part.trim();
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key) && !out.some((prev) => prev.toLowerCase().includes(key))) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out.join(", ") || "Location not set";
+}
+
+export const getRiskPrioritizationDashboard = query({
+  args: {},
+  handler: async (ctx: any) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.role === "citizen") {
+      throw new Error("You don't have permission to access Risk & Project Prioritisation");
+    }
+
+    const projects = await listAccessibleProjects(ctx, currentUser);
+
+    const rows = await Promise.all(
+      projects.map(async (project: any) => {
+        const computed = await computeProjectPriorityConvex(ctx, project._id);
+
+        const risks = await ctx.db
+          .query("risks")
+          .withIndex("by_project", (q: any) => q.eq("projectId", project._id))
+          .collect();
+
+        const acceptedRisks = risks.filter((r: any) => r.status === "ACCEPTED");
+        const pendingRisks = risks.filter((r: any) => r.status === "PENDING_REVIEW");
+
+        let verifiedEvidenceCount = 0;
+        let pendingEvidenceCount = 0;
+        const seenEv = new Set<string>();
+        for (const risk of risks) {
+          const evs = await ctx.db
+            .query("evidence_items")
+            .withIndex("by_risk", (q: any) => q.eq("riskId", risk._id))
+            .collect();
+          for (const ev of evs) {
+            if (seenEv.has(ev._id)) continue;
+            seenEv.add(ev._id);
+            if (ev.verificationStatus === "verified") verifiedEvidenceCount++;
+            else pendingEvidenceCount++;
+          }
+        }
+
+        const feedback = await ctx.db
+          .query("citizen_feedback")
+          .withIndex("by_project", (q: any) => q.eq("projectId", project._id))
+          .collect();
+
+        const historicalRels = await ctx.db
+          .query("graph_relationships")
+          .withIndex("by_project", (q: any) => q.eq("projectId", project._id))
+          .filter((q: any) =>
+            q.and(
+              q.eq(q.field("targetType"), "historical_case"),
+              q.or(
+                q.eq(q.field("relationshipType"), "RELATED_TO"),
+                q.eq(q.field("relationshipType"), "ASSOCIATED_WITH"),
+              ),
+            ),
+          )
+          .collect();
+
+        const levelOrder = {
+          critical: 4,
+          high: 3,
+          medium: 2,
+          low: 1,
+          INSUFFICIENT_DATA: 0,
+        } as const;
+        let highestRiskLevel: keyof typeof levelOrder = "INSUFFICIENT_DATA";
+        for (const r of risks) {
+          if (r.status === "REJECTED") continue;
+          const lvl = (r.riskLevel || "INSUFFICIENT_DATA") as keyof typeof levelOrder;
+          if (levelOrder[lvl] > levelOrder[highestRiskLevel]) {
+            highestRiskLevel = lvl;
+          }
+        }
+
+        const priorityLevel =
+          computed.overallScore >= 70
+            ? "High"
+            : computed.overallScore >= 40
+              ? "Medium"
+              : "Low";
+
+        const assessmentStatus =
+          risks.length === 0
+            ? "insufficient_data"
+            : acceptedRisks.length > 0 && verifiedEvidenceCount > 0
+              ? "assessed"
+              : "pending_review";
+
+        const lastAssessmentDate = Math.max(
+          project.initialRiskAnalysisUpdatedAt ?? 0,
+          project.updatedAt ?? 0,
+          ...risks.map((r: any) => r.updatedAt ?? 0),
+        );
+
+        return {
+          ...computed,
+          location: formatUniqueLocation(project),
+          category: project.category ?? "Uncategorized",
+          publicationStatus: project.publicationStatus,
+          priorityScore: computed.overallScore,
+          priorityLevel,
+          riskLevel: highestRiskLevel,
+          identifiedRisksCount: risks.length,
+          acceptedRisksCount: acceptedRisks.length,
+          pendingRisksCount: pendingRisks.length,
+          verifiedEvidenceCount,
+          pendingEvidenceCount,
+          citizenFeedbackCount: feedback.length,
+          historicalMatchesCount: historicalRels.length,
+          lastAssessmentDate,
+          assessmentStatus,
+        };
+      }),
+    );
+
+    rows.sort((a, b) => b.priorityScore - a.priorityScore);
+    const ranked = rows.map((r, idx) => ({ ...r, rank: idx + 1 }));
+
+    return {
+      projects: ranked,
       total: ranked.length,
       generatedAt: Date.now(),
     };

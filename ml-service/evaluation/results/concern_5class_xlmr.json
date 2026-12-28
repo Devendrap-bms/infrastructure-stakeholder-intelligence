@@ -1,0 +1,444 @@
+{
+  "task": "concern_5class",
+  "model_tag": "xlmr",
+  "hf_model_name": "FacebookAI/xlm-roberta-base",
+  "checkpoint_dir": "ml-service\\models\\concern_5class\\xlmr",
+  "device": "cuda",
+  "cuda_gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "resumed_from_checkpoint": true,
+  "best_val_macro_f1": 1.0,
+  "val_overall": {
+    "status": "EVALUATED",
+    "support": 1602,
+    "macro_f1": 1.0,
+    "weighted_f1": 1.0,
+    "micro_f1": 1.0,
+    "accuracy": 1.0,
+    "precision_macro": 1.0,
+    "recall_macro": 1.0,
+    "per_class": {
+      "environmental": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 113
+      },
+      "financial": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 225
+      },
+      "legal": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      "social": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 718
+      },
+      "technical": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 396
+      }
+    },
+    "confusion_matrix": [
+      [
+        113,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        225,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        150,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        718,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        396
+      ]
+    ],
+    "labels": [
+      "environmental",
+      "financial",
+      "legal",
+      "social",
+      "technical"
+    ]
+  },
+  "test_overall": {
+    "status": "EVALUATED",
+    "support": 1614,
+    "macro_f1": 0.9996,
+    "weighted_f1": 0.9994,
+    "micro_f1": 0.9994,
+    "accuracy": 0.9994,
+    "precision_macro": 0.9997,
+    "recall_macro": 0.9995,
+    "per_class": {
+      "environmental": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 117
+      },
+      "financial": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 225
+      },
+      "legal": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 150
+      },
+      "social": {
+        "precision": 0.9986,
+        "recall": 1.0,
+        "f1": 0.9993,
+        "support": 721
+      },
+      "technical": {
+        "precision": 1.0,
+        "recall": 0.9975,
+        "f1": 0.9988,
+        "support": 401
+      }
+    },
+    "confusion_matrix": [
+      [
+        117,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        225,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        150,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        721,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        1,
+        400
+      ]
+    ],
+    "labels": [
+      "environmental",
+      "financial",
+      "legal",
+      "social",
+      "technical"
+    ]
+  },
+  "test_by_source": {
+    "nyc_311": {
+      "status": "EVALUATED",
+      "support": 189,
+      "macro_f1": 0.9948,
+      "weighted_f1": 0.9947,
+      "micro_f1": 0.9947,
+      "accuracy": 0.9947,
+      "precision_macro": 0.5957,
+      "recall_macro": 0.598,
+      "per_class": {
+        "environmental": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 42
+        },
+        "financial": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "legal": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "social": {
+          "precision": 0.9787,
+          "recall": 1.0,
+          "f1": 0.9892,
+          "support": 46
+        },
+        "technical": {
+          "precision": 1.0,
+          "recall": 0.9901,
+          "f1": 0.995,
+          "support": 101
+        }
+      },
+      "confusion_matrix": [
+        [
+          42,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          46,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          100
+        ]
+      ],
+      "labels": [
+        "environmental",
+        "financial",
+        "legal",
+        "social",
+        "technical"
+      ]
+    },
+    "synthetic_template_generated": {
+      "status": "EVALUATED",
+      "support": 1425,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "per_class": {
+        "environmental": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 75
+        },
+        "financial": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 225
+        },
+        "legal": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 150
+        },
+        "social": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 675
+        },
+        "technical": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 300
+        }
+      },
+      "confusion_matrix": [
+        [
+          75,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          225,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          150,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          675,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          300
+        ]
+      ],
+      "labels": [
+        "environmental",
+        "financial",
+        "legal",
+        "social",
+        "technical"
+      ]
+    }
+  },
+  "test_by_language": {
+    "en": {
+      "status": "EVALUATED",
+      "support": 1614,
+      "macro_f1": 0.9996,
+      "weighted_f1": 0.9994,
+      "micro_f1": 0.9994,
+      "accuracy": 0.9994,
+      "precision_macro": 0.9997,
+      "recall_macro": 0.9995,
+      "per_class": {
+        "environmental": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 117
+        },
+        "financial": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 225
+        },
+        "legal": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 150
+        },
+        "social": {
+          "precision": 0.9986,
+          "recall": 1.0,
+          "f1": 0.9993,
+          "support": 721
+        },
+        "technical": {
+          "precision": 1.0,
+          "recall": 0.9975,
+          "f1": 0.9988,
+          "support": 401
+        }
+      },
+      "confusion_matrix": [
+        [
+          117,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          225,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          150,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          721,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          1,
+          400
+        ]
+      ],
+      "labels": [
+        "environmental",
+        "financial",
+        "legal",
+        "social",
+        "technical"
+      ]
+    }
+  }
+}

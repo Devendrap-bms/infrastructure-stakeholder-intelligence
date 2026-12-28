@@ -1,0 +1,990 @@
+{
+  "task": "lid_5lang",
+  "model_tag": "xlmr",
+  "hf_model_name": "FacebookAI/xlm-roberta-base",
+  "checkpoint_dir": "ml-service\\models\\lid_5lang\\xlmr",
+  "device": "cuda",
+  "cuda_gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "hyperparameters": {
+    "seed": 42,
+    "batch_size": 8,
+    "grad_accum": 4,
+    "effective_batch_size": 32,
+    "learning_rate": 2e-05,
+    "epochs": 3,
+    "max_length": 96,
+    "fp16": true
+  },
+  "train_seconds": 333.14,
+  "best_val_macro_f1": 1.0,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.9221,
+      "val_macro_f1": 0.7788,
+      "val_accuracy": 0.9447
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.0942,
+      "val_macro_f1": 1.0,
+      "val_accuracy": 1.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.022,
+      "val_macro_f1": 1.0,
+      "val_accuracy": 1.0
+    }
+  ],
+  "test_overall": {
+    "status": "EVALUATED",
+    "support": 256,
+    "macro_f1": 0.9967,
+    "weighted_f1": 0.9961,
+    "micro_f1": 0.9961,
+    "accuracy": 0.9961,
+    "precision_macro": 0.9967,
+    "recall_macro": 0.9967,
+    "per_class": {
+      "en": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 15
+      },
+      "kn": {
+        "precision": 0.9836,
+        "recall": 1.0,
+        "f1": 0.9917,
+        "support": 60
+      },
+      "kn-Latn": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 60
+      },
+      "te": {
+        "precision": 1.0,
+        "recall": 0.9833,
+        "f1": 0.9916,
+        "support": 60
+      },
+      "te-Latn": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 61
+      }
+    },
+    "confusion_matrix": [
+      [
+        15,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        60,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        60,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        59,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        61
+      ]
+    ],
+    "labels": [
+      "en",
+      "kn",
+      "kn-Latn",
+      "te",
+      "te-Latn"
+    ]
+  },
+  "test_by_source": {
+    "anithasoma/refined_en_te": {
+      "status": "EVALUATED",
+      "support": 61,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 61
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          61
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "mteb/TeluguAndhraJyotiNewsClassification": {
+      "status": "EVALUATED",
+      "support": 60,
+      "macro_f1": 0.4958,
+      "weighted_f1": 0.9916,
+      "micro_f1": 0.9833,
+      "accuracy": 0.9833,
+      "precision_macro": 0.2,
+      "recall_macro": 0.1967,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 1.0,
+          "recall": 0.9833,
+          "f1": 0.9916,
+          "support": 60
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          59,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "ai4bharat/Aksharantar_native_kn": {
+      "status": "EVALUATED",
+      "support": 60,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 60
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          60,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "ai4bharat/Aksharantar_phrases": {
+      "status": "EVALUATED",
+      "support": 60,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 60
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          60,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "nyc_311": {
+      "status": "EVALUATED",
+      "support": 15,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 15
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          15,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    }
+  },
+  "test_by_language": {
+    "te-Latn": {
+      "status": "EVALUATED",
+      "support": 61,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 61
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          61
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "te": {
+      "status": "EVALUATED",
+      "support": 60,
+      "macro_f1": 0.4958,
+      "weighted_f1": 0.9916,
+      "micro_f1": 0.9833,
+      "accuracy": 0.9833,
+      "precision_macro": 0.2,
+      "recall_macro": 0.1967,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 1.0,
+          "recall": 0.9833,
+          "f1": 0.9916,
+          "support": 60
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          59,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "kn": {
+      "status": "EVALUATED",
+      "support": 60,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 60
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          60,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "kn-Latn": {
+      "status": "EVALUATED",
+      "support": 60,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 60
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          60,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    },
+    "en": {
+      "status": "EVALUATED",
+      "support": 15,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.2,
+      "recall_macro": 0.2,
+      "per_class": {
+        "en": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 15
+        },
+        "kn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "kn-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "te-Latn": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        }
+      },
+      "confusion_matrix": [
+        [
+          15,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "labels": [
+        "en",
+        "kn",
+        "kn-Latn",
+        "te",
+        "te-Latn"
+      ]
+    }
+  }
+}

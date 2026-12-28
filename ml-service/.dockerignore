@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements.txt
+!app/
+!app/**
+!extract_worker.py

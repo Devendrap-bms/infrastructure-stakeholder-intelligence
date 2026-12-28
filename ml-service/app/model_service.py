@@ -27,12 +27,20 @@ from typing import Optional, Dict, List, Any, Tuple
 import torch
 import torch.nn.functional as F
 
+from pathlib import Path
 from app.schemas import (
     AnalyzeResult,
     ClassificationResult,
     DetectLanguageResponse,
+    DocumentFact,
+    DocumentIntelligenceResponse,
     EntityExtraction,
     LanguageCode,
+)
+from app.similarity import (
+    load_similarity_model,
+    load_transliteration_lexicons,
+    normalize_text,
 )
 
 
@@ -45,7 +53,12 @@ class ModelStatus:
     LID_MODEL: bool = False
     CLASSIFICATION_MODEL: bool = False
     EXTRACTION_MODEL: bool = False
+    CONCERN_12CLASS_MODEL: bool = False
+    URGENCY_MODEL: bool = False
     CLASSIFICATION_MODEL_NAME: Optional[str] = None
+    LID_MODEL_NAME: Optional[str] = None
+    CONCERN_12CLASS_MODEL_NAME: Optional[str] = None
+    URGENCY_MODEL_NAME: Optional[str] = None
 
     @property
     def keyword_classifier_available(self) -> bool:
@@ -350,7 +363,18 @@ LEGAL_KEYWORDS_KN_LATN = [
 _classifier = None
 _tokenizer = None
 _classifier_labels: List[str] = []
+_lid_model = None
+_lid_tokenizer = None
+_lid_labels: List[str] = []
+_concern12_model = None
+_concern12_tokenizer = None
+_concern12_labels: List[str] = []
+_urgency_model = None
+_urgency_tokenizer = None
+_urgency_labels: List[str] = []
 _device = "cpu"
+
+_MODELS_ROOT = Path(__file__).resolve().parents[1] / "models"
 
 
 @contextmanager
@@ -375,12 +399,106 @@ def _load_embeddings_model():
         return None
 
 
-def initialize_models(device_str: str = None):
-    """Initialize all models at startup.
+def _load_seq_cls_checkpoint(model_dir: str) -> Tuple[Any, Any, List[str]]:
+    from transformers import AutoConfig, AutoModelForSequenceClassification, AutoTokenizer
 
-    Note: This only initializes keyword-based fallback.
-    Trained models (mBERT, XLM-R) must be loaded separately via load_trained_model().
-    MODEL_STATUS flags remain False until actual weights are loaded.
+    config = AutoConfig.from_pretrained(model_dir)
+    if config.model_type not in {"bert", "xlm-roberta"}:
+        raise ValueError(f"Unsupported model type: {config.model_type}")
+    num_labels = int(getattr(config, "num_labels", 0))
+    id2label = getattr(config, "id2label", {})
+    labels = [
+        str(id2label.get(index, id2label.get(str(index), "")))
+        for index in range(num_labels)
+    ]
+    load_dtype = torch.float16 if _device == "cuda" else torch.float32
+    model = AutoModelForSequenceClassification.from_pretrained(model_dir, dtype=load_dtype)
+    tokenizer = AutoTokenizer.from_pretrained(model_dir)
+    model.to(_device)
+    model.eval()
+    return model, tokenizer, labels
+
+
+def load_auxiliary_model(task: str, model_dir: str) -> bool:
+    """Load trained auxiliary models (lid_5lang, concern_12class, urgency)."""
+    global _lid_model, _lid_tokenizer, _lid_labels
+    global _concern12_model, _concern12_tokenizer, _concern12_labels
+    global _urgency_model, _urgency_tokenizer, _urgency_labels
+
+    try:
+        model, tokenizer, labels = _load_seq_cls_checkpoint(model_dir)
+    except Exception as e:
+        print(f"Failed to load {task} model from {model_dir}: {e}")
+        return False
+
+    if task == "lid_5lang":
+        _lid_model, _lid_tokenizer, _lid_labels = model, tokenizer, labels
+        ModelStatus.LID_MODEL = True
+        ModelStatus.LID_MODEL_NAME = model_dir
+        return True
+    if task == "concern_12class":
+        _concern12_model, _concern12_tokenizer, _concern12_labels = model, tokenizer, labels
+        ModelStatus.CONCERN_12CLASS_MODEL = True
+        ModelStatus.CONCERN_12CLASS_MODEL_NAME = model_dir
+        return True
+    if task == "urgency":
+        _urgency_model, _urgency_tokenizer, _urgency_labels = model, tokenizer, labels
+        ModelStatus.URGENCY_MODEL = True
+        ModelStatus.URGENCY_MODEL_NAME = model_dir
+        return True
+    return False
+
+
+def load_default_trained_models() -> Dict[str, bool]:
+    """Load evidence-selected trained checkpoints from ml-service/models/ if present."""
+    if os.environ.get("ML_DISABLE_TRAINED_MODELS") == "1":
+        return {"concern_5class": False, "concern_12class": False, "urgency": False, "lid_5lang": False}
+
+    load_transliteration_lexicons()
+    load_similarity_model(local_files_only=True)
+
+    status = {
+        "concern_5class": False,
+        "concern_12class": False,
+        "urgency": False,
+        "lid_5lang": False,
+    }
+    p5 = _MODELS_ROOT / "concern_5class" / "mbert"
+    if (p5 / "model.safetensors").exists():
+        status["concern_5class"] = load_trained_model(str(p5))
+
+    p12 = _MODELS_ROOT / "concern_12class" / "xlmr"
+    if (p12 / "model.safetensors").exists():
+        status["concern_12class"] = load_auxiliary_model("concern_12class", str(p12))
+
+    purg = _MODELS_ROOT / "urgency" / "xlmr"
+    if (purg / "model.safetensors").exists():
+        status["urgency"] = load_auxiliary_model("urgency", str(purg))
+
+    plid = _MODELS_ROOT / "lid_5lang" / "mbert"
+    if (plid / "model.safetensors").exists():
+        status["lid_5lang"] = load_auxiliary_model("lid_5lang", str(plid))
+
+    try:
+        from app.translator import load_translation_model
+        status["translator"] = load_translation_model(local_files_only=True)
+    except Exception:
+        status["translator"] = False
+
+    try:
+        from app.qa_service import load_qa_model
+        status["qa_generative"] = load_qa_model(local_files_only=True)
+    except Exception:
+        status["qa_generative"] = False
+
+    return status
+
+
+def initialize_models(device_str: str = None, load_trained: bool = False):
+    """Initialize models at startup.
+
+    When load_trained=True and trained checkpoints exist on disk (unless
+    ML_DISABLE_TRAINED_MODELS=1), loads the selected mBERT/XLM-R checkpoints.
     """
     global _device
     if device_str:
@@ -390,9 +508,11 @@ def initialize_models(device_str: str = None):
 
     try:
         _load_keyword_classifier()
-        print(f"Keyword classifier initialized on {_device}")
-        print("WARNING: No trained models loaded. MODEL_STATUS flags are False.")
-        print("Classification will use keyword fallback only, not ML inference.")
+        if load_trained:
+            loaded = load_default_trained_models()
+            print(f"Models initialized on {_device}: {loaded}")
+        else:
+            print(f"Keyword classifier initialized on {_device}")
     except Exception as e:
         print(f"Warning: Model initialization issue: {e}")
 
@@ -436,7 +556,8 @@ def load_trained_model(model_name: str) -> bool:
             )
             return False
 
-        classifier = AutoModelForSequenceClassification.from_pretrained(model_name)
+        load_dtype = torch.float16 if _device == "cuda" else torch.float32
+        classifier = AutoModelForSequenceClassification.from_pretrained(model_name, dtype=load_dtype)
         tokenizer = AutoTokenizer.from_pretrained(model_name)
         classifier.to(_device)
         classifier.eval()
@@ -573,6 +694,23 @@ def detect_language(text: str, language: Optional[LanguageCode] = None) -> Detec
                 script="Latin"
             )
 
+    if ModelStatus.LID_MODEL and _lid_model is not None and _lid_tokenizer is not None and _lid_labels:
+        try:
+            inputs = _lid_tokenizer(text, truncation=True, max_length=96, return_tensors="pt")
+            inputs = {k: v.to(_device) for k, v in inputs.items()}
+            with torch_no_grad():
+                probs = F.softmax(_lid_model(**inputs).logits, dim=-1)[0]
+            idx = int(torch.argmax(probs).item())
+            pred_lang = _lid_labels[idx]
+            script = "Telugu" if pred_lang == "te" else "Kannada" if pred_lang == "kn" else "Latin"
+            return DetectLanguageResponse(
+                language=pred_lang,
+                confidence=round(float(probs[idx].item()), 4),
+                script=script,
+            )
+        except Exception:
+            pass
+
     return DetectLanguageResponse(
         language="en",
         confidence=0.95,
@@ -580,27 +718,60 @@ def detect_language(text: str, language: Optional[LanguageCode] = None) -> Detec
     )
 
 
+def _predict_concern_12class(text: str) -> tuple[Optional[str], list[str]]:
+    if not ModelStatus.CONCERN_12CLASS_MODEL or _concern12_model is None or _concern12_tokenizer is None:
+        return None, []
+    try:
+        inputs = _concern12_tokenizer(text, truncation=True, max_length=160, return_tensors="pt")
+        inputs = {k: v.to(_device) for k, v in inputs.items()}
+        with torch_no_grad():
+            probs = F.softmax(_concern12_model(**inputs).logits, dim=-1)[0]
+        top_idx = int(torch.argmax(probs).item())
+        primary = _concern12_labels[top_idx]
+        multi = [
+            _concern12_labels[i]
+            for i in torch.argsort(probs, descending=True).tolist()[:3]
+            if float(probs[i].item()) >= 0.20
+        ]
+        if primary not in multi:
+            multi = [primary] + multi
+        return primary, multi
+    except Exception:
+        return None, []
+
+
+def _predict_urgency(text: str) -> Optional[str]:
+    if ModelStatus.URGENCY_MODEL and _urgency_model is not None and _urgency_tokenizer is not None:
+        try:
+            inputs = _urgency_tokenizer(text, truncation=True, max_length=160, return_tensors="pt")
+            inputs = {k: v.to(_device) for k, v in inputs.items()}
+            with torch_no_grad():
+                probs = F.softmax(_urgency_model(**inputs).logits, dim=-1)[0]
+            top_idx = int(torch.argmax(probs).item())
+            return _urgency_labels[top_idx]
+        except Exception:
+            pass
+    lowered = text.lower()
+    if any(w in lowered for w in ("collapse", "electrocution", "gas leak", "major flood", "emergency", "critical")):
+        return "CRITICAL"
+    if any(w in lowered for w in ("urgent", "severe", "sewage", "water main break", "overflow", "hazard")):
+        return "HIGH"
+    if any(w in lowered for w in ("delay", "pothole", "noise", "dust", "street light")):
+        return "MEDIUM"
+    return "UNKNOWN"
+
+
 def classify(text: str, language: Optional[LanguageCode] = None) -> ClassificationResult:
     """Classify text into infrastructure stakeholder categories.
 
-    Uses deterministic keyword-based matching as the primary classification method.
-    When trained ML model IS loaded (ModelStatus.CLASSIFICATION_MODEL = True),
-    would use model inference instead (currently placeholder).
-
-    Categories: environmental, social, technical, financial, legal
-
-    For low-confidence or ambiguous text, returns category="unclassified" to flag
-    for human review rather than fabricating a classification.
-
-    Args:
-        text: The citizen feedback text to classify
-        language: Optional language hint (en, te, kn, te-Latn, kn-Latn)
-
-    Returns:
-        ClassificationResult with category, confidence, method, isModelReady
+    Uses trained mBERT/XLM-R weights when ModelStatus.CLASSIFICATION_MODEL is True,
+    and falls back to explicit deterministic keyword matching when False.
     """
     text_lower = text.lower()
     detected_lang = language or detect_language(text).language
+    norm_text = normalize_text(text, str(detected_lang.value if hasattr(detected_lang, "value") else detected_lang))
+    concern_12, concerns_multi = _predict_concern_12class(norm_text or text)
+    urgency = _predict_urgency(norm_text or text)
 
     if ModelStatus.CLASSIFICATION_MODEL:
         if _classifier is None or _tokenizer is None or not _classifier_labels:
@@ -609,7 +780,7 @@ def classify(text: str, language: Optional[LanguageCode] = None) -> Classificati
             )
         try:
             inputs = _tokenizer(
-                text,
+                norm_text or text,
                 truncation=True,
                 max_length=512,
                 return_tensors="pt",
@@ -620,17 +791,26 @@ def classify(text: str, language: Optional[LanguageCode] = None) -> Classificati
                 probabilities = F.softmax(logits, dim=-1)[0]
             predicted_index = int(torch.argmax(probabilities).item())
             category = _classifier_labels[predicted_index]
+            ml_conf = float(probabilities[predicted_index].item())
             if category not in CATEGORIES:
                 raise ModelNotReadyError(
                     f"Model returned unsupported category label: {category}"
                 )
-            return ClassificationResult(
-                category=category,
-                confidence=round(float(probabilities[predicted_index].item()), 4),
-                subcategory=None,
-                method="ml_model",
-                isModelReady=True,
-            )
+            lang_str = str(detected_lang.value if hasattr(detected_lang, "value") else detected_lang)
+            # For non-English languages (te, te-Latn, kn, kn-Latn), if mBERT confidence is
+            # below 0.75, check multilingual/Aksharantar keyword signals before committing.
+            if lang_str == "en" or ml_conf >= 0.75:
+                return ClassificationResult(
+                    category=category,
+                    confidence=round(ml_conf, 4),
+                    subcategory=concern_12.lower() if concern_12 else None,
+                    method="ml_model",
+                    isModelReady=True,
+                    concernCategory=concern_12,
+                    concerns=concerns_multi or None,
+                    urgency=urgency,
+                    modelVersion=ModelStatus.CLASSIFICATION_MODEL_NAME or "mbert-concern-5class",
+                )
         except ModelNotReadyError:
             raise
         except Exception as e:
@@ -671,6 +851,18 @@ def classify(text: str, language: Optional[LanguageCode] = None) -> Classificati
 
     # Determine classification based on matches
     if total_matches < MIN_CLASSIFICATION_THRESHOLD:
+        if ModelStatus.CLASSIFICATION_MODEL and _classifier is not None:
+            return ClassificationResult(
+                category=category,
+                confidence=round(ml_conf, 4),
+                subcategory=concern_12.lower() if concern_12 else None,
+                method="ml_model",
+                isModelReady=True,
+                concernCategory=concern_12,
+                concerns=concerns_multi or None,
+                urgency=urgency,
+                modelVersion=ModelStatus.CLASSIFICATION_MODEL_NAME or "mbert-concern-5class",
+            )
         # Not enough matches - return unclassified for human review
         return ClassificationResult(
             category="unclassified",
@@ -803,12 +995,104 @@ def extract_entities(text: str, language: Optional[LanguageCode] = None) -> Enti
 def analyze(text: str, language: Optional[LanguageCode] = None) -> AnalyzeResult:
     """Combined analysis: language detection + classification + entity extraction."""
     detected = detect_language(text, language)
+    norm_text = normalize_text(text, detected.language)
     classification = classify(text, language)
     entities = extract_entities(text, language)
 
     return AnalyzeResult(
         language=detected.language,
         languageConfidence=detected.confidence,
+        script=detected.script,
+        normalizedText=norm_text,
         classification=classification,
-        entities=entities
+        entities=entities,
+        urgency=classification.urgency,
+        concerns=classification.concerns,
+        modelVersion=classification.modelVersion or "keyword-fallback-v1",
+    )
+
+
+def extract_document_intelligence(
+    chunks: List[str],
+    document_type: Optional[str] = None,
+) -> DocumentIntelligenceResponse:
+    """Extract structured facts, risks, mitigations, budgets, timelines, and regulations from document chunks."""
+    all_locations: List[str] = []
+    all_stakeholders: List[str] = []
+    all_infra: List[str] = []
+    all_dates: List[str] = []
+    facts: List[DocumentFact] = []
+    documented_risks: List[Dict[str, Any]] = []
+    mitigation_measures: List[Dict[str, Any]] = []
+    budget_mentions: List[str] = []
+    timeline_mentions: List[str] = []
+    regulatory_requirements: List[str] = []
+
+    budget_re = re.compile(r"(?:INR|Rs\.?|USD|\$)\s?[\d,.]+(?:\s?(?:crore|cr|lakh|million|billion|M|B))?|\b\d+(?:\.\d+)?\s?(?:crore|lakh|million|billion)\b", re.IGNORECASE)
+    timeline_re = re.compile(r"\b(?:Q[1-4]\s?\d{4}|\d+\s?(?:months?|years?|weeks?)|by\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4})\b", re.IGNORECASE)
+    reg_re = re.compile(r"\b(EIA|CRZ|NOC|MoEF(?:CC)?|KSPCB|TSPCB|NHAI|environmental\s+clearance|forest\s+clearance|statutory\s+approval|land\s+acquisition\s+act)\b", re.IGNORECASE)
+    risk_signal_re = re.compile(r"\b(risk|hazard|flood|waterlogging|contamination|erosion|displacement|land\s+acquisition|delay|overrun|safety|collapse|shortage|dispute)\b", re.IGNORECASE)
+    mitigation_re = re.compile(r"\b(mitigat|buffer|retention\s+pond|noise\s+barrier|relocation\s+package|compensation|drainage\s+upgrade|monitoring|remediation|safeguard)\b", re.IGNORECASE)
+
+    for idx, chunk in enumerate(chunks):
+        ent = extract_entities(chunk)
+        all_locations.extend(ent.locations)
+        all_stakeholders.extend(ent.stakeholders)
+        all_infra.extend(ent.infrastructureTypes)
+        all_dates.extend(ent.dates)
+
+        for m in budget_re.findall(chunk):
+            budget_mentions.append(m.strip())
+            facts.append(DocumentFact(factType="budget", value=m.strip(), sourcePassage=chunk[:300], chunkIndex=idx, confidence=0.85, verificationStatus="unverified"))
+
+        for m in timeline_re.findall(chunk):
+            timeline_mentions.append(m.strip())
+            facts.append(DocumentFact(factType="timeline", value=m.strip(), sourcePassage=chunk[:300], chunkIndex=idx, confidence=0.82, verificationStatus="unverified"))
+
+        for m in reg_re.findall(chunk):
+            regulatory_requirements.append(m.strip())
+            facts.append(DocumentFact(factType="regulatory", value=m.strip(), sourcePassage=chunk[:300], chunkIndex=idx, confidence=0.88, verificationStatus="unverified"))
+
+        sentences = re.split(r"(?<=[.!?])\s+", chunk.strip())
+        for sent in sentences:
+            s_clean = sent.strip()
+            if len(s_clean) < 12:
+                continue
+            if risk_signal_re.search(s_clean):
+                cls = classify(s_clean[:1000])
+                documented_risks.append({
+                    "title": s_clean[:120],
+                    "category": cls.category if cls.category != "unclassified" else "technical",
+                    "concernCategory": cls.concernCategory,
+                    "urgency": cls.urgency,
+                    "sourcePassage": s_clean[:400],
+                    "chunkIndex": idx,
+                    "confidence": cls.confidence,
+                    "verificationStatus": "unverified",
+                    "documentType": document_type,
+                })
+            if mitigation_re.search(s_clean):
+                mitigation_measures.append({
+                    "measure": s_clean[:200],
+                    "sourcePassage": s_clean[:400],
+                    "chunkIndex": idx,
+                    "confidence": 0.80,
+                    "verificationStatus": "unverified",
+                })
+
+    return DocumentIntelligenceResponse(
+        entities=EntityExtraction(
+            locations=list(dict.fromkeys(all_locations)),
+            stakeholders=list(dict.fromkeys(all_stakeholders)),
+            infrastructureTypes=list(dict.fromkeys(all_infra)),
+            dates=list(dict.fromkeys(all_dates)),
+        ),
+        facts=facts,
+        documentedRisks=documented_risks,
+        mitigationMeasures=mitigation_measures,
+        budgetMentions=list(dict.fromkeys(budget_mentions)),
+        timelineMentions=list(dict.fromkeys(timeline_mentions)),
+        regulatoryRequirements=list(dict.fromkeys(regulatory_requirements)),
+        verificationStatus="unverified",
+        modelVersion=ModelStatus.CLASSIFICATION_MODEL_NAME or "keyword-fallback-v1",
     )

@@ -49,21 +49,32 @@ next-env.d.ts
 
 # Local dataset backups
 /ml-service/data/classification/english/backup/
-# Release branch: exclude internal project documentation and tooling
-.claude/
-docs/
-memory/
-design-system/
+# Local research datasets and exports
+/ml-service/data/raw/
+/ml-service/data/processed/
+/ml-service/data/classification/*/backup/
+**/.git/
+
+# Sensitive Convex export
+/research-visualizations/data/convex_snapshot.json
+
+# AI coding assistant configuration (excluded from clean production branch)
+/.claude/
+/.agents/
 CLAUDE.md
 AGENTS.md
 
-# Keep README files, exclude other Markdown documentation
-*.md
-!README.md
-!**/README.md
+# Internal development documentation
+/TASK*.md
+/docs/
+/memory/
+/design-system/
 
-# Local pretrained model assets
-/ml-service/pretrained/
+# Generated ML deployment artifacts
+/ml-service/*.tar
+/ml-service/*.zip
 
-# Local research data and Convex snapshots
-/research-visualizations/
+# Python environment and cache
+/ml-service/.venv/
+/ml-service/**/__pycache__/
+/ml-service/.pytest_cache/

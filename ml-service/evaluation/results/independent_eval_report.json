@@ -1,0 +1,696 @@
+{
+  "device": "cuda",
+  "evaluations": {
+    "concern_5class_mbert": {
+      "nyc311_deleaked": {
+        "support": 189,
+        "accuracy": 0.9894,
+        "macro_f1": 0.9888,
+        "weighted_f1": 0.9894,
+        "precision_macro": 0.9888,
+        "recall_macro": 0.9888,
+        "labels": [
+          "environmental",
+          "social",
+          "technical"
+        ],
+        "per_class": {
+          "environmental": {
+            "precision": 0.9762,
+            "recall": 0.9762,
+            "f1": 0.9762,
+            "support": 42
+          },
+          "social": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 46
+          },
+          "technical": {
+            "precision": 0.9901,
+            "recall": 0.9901,
+            "f1": 0.9901,
+            "support": 101
+          }
+        },
+        "confusion_matrix": [
+          [
+            41,
+            0,
+            1
+          ],
+          [
+            0,
+            46,
+            0
+          ],
+          [
+            1,
+            0,
+            100
+          ]
+        ]
+      },
+      "bbmp_unseen": {
+        "support": 400,
+        "accuracy": 0.9975,
+        "macro_f1": 0.9975,
+        "weighted_f1": 0.9975,
+        "precision_macro": 0.9975,
+        "recall_macro": 0.9975,
+        "labels": [
+          "environmental",
+          "legal",
+          "social",
+          "technical"
+        ],
+        "per_class": {
+          "environmental": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 100
+          },
+          "legal": {
+            "precision": 0.9901,
+            "recall": 1.0,
+            "f1": 0.995,
+            "support": 100
+          },
+          "social": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 100
+          },
+          "technical": {
+            "precision": 1.0,
+            "recall": 0.99,
+            "f1": 0.995,
+            "support": 100
+          }
+        },
+        "confusion_matrix": [
+          [
+            100,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            100,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            100,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            99
+          ]
+        ]
+      },
+      "multilingual_probe_25": {
+        "support": 25,
+        "accuracy": 0.4,
+        "macro_f1": 0.2957,
+        "weighted_f1": 0.2957,
+        "precision_macro": 0.2857,
+        "recall_macro": 0.4,
+        "labels": [
+          "environmental",
+          "financial",
+          "legal",
+          "social",
+          "technical"
+        ],
+        "per_class": {
+          "environmental": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 5
+          },
+          "financial": {
+            "precision": 0.5,
+            "recall": 0.2,
+            "f1": 0.2857,
+            "support": 5
+          },
+          "legal": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 5
+          },
+          "social": {
+            "precision": 0.5714,
+            "recall": 0.8,
+            "f1": 0.6667,
+            "support": 5
+          },
+          "technical": {
+            "precision": 0.3571,
+            "recall": 1.0,
+            "f1": 0.5263,
+            "support": 5
+          }
+        },
+        "confusion_matrix": [
+          [
+            0,
+            0,
+            0,
+            1,
+            4
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            4
+          ],
+          [
+            2,
+            1,
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            4,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            5
+          ]
+        ]
+      },
+      "multilingual_probe_by_lang": {
+        "en": 0.4,
+        "te": 0.6,
+        "te-Latn": 0.4,
+        "kn": 0.2,
+        "kn-Latn": 0.4
+      }
+    },
+    "concern_12class_xlmr": {
+      "nyc311_deleaked": {
+        "support": 189,
+        "accuracy": 0.6825,
+        "macro_f1": 0.6599,
+        "weighted_f1": 0.6543,
+        "precision_macro": 0.6896,
+        "recall_macro": 0.6778,
+        "labels": [
+          "CONSTRUCTION_QUALITY",
+          "DRAINAGE_AND_FLOODING",
+          "ELECTRICITY_AND_UTILITIES",
+          "ENVIRONMENTAL_POLLUTION",
+          "NOISE_AND_DUST_POLLUTION",
+          "PUBLIC_HEALTH_AND_SAFETY",
+          "REHABILITATION_AND_RESETTLEMENT",
+          "ROADS_AND_TRANSPORTATION",
+          "WATER_SUPPLY"
+        ],
+        "per_class": {
+          "CONSTRUCTION_QUALITY": {
+            "precision": 0.9259,
+            "recall": 0.7143,
+            "f1": 0.8065,
+            "support": 35
+          },
+          "DRAINAGE_AND_FLOODING": {
+            "precision": 0.5,
+            "recall": 0.8333,
+            "f1": 0.625,
+            "support": 12
+          },
+          "ELECTRICITY_AND_UTILITIES": {
+            "precision": 1.0,
+            "recall": 0.7778,
+            "f1": 0.875,
+            "support": 18
+          },
+          "ENVIRONMENTAL_POLLUTION": {
+            "precision": 1.0,
+            "recall": 0.9474,
+            "f1": 0.973,
+            "support": 19
+          },
+          "NOISE_AND_DUST_POLLUTION": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 11
+          },
+          "PUBLIC_HEALTH_AND_SAFETY": {
+            "precision": 0.4474,
+            "recall": 0.9444,
+            "f1": 0.6071,
+            "support": 36
+          },
+          "REHABILITATION_AND_RESETTLEMENT": {
+            "precision": 0.3333,
+            "recall": 0.3,
+            "f1": 0.3158,
+            "support": 10
+          },
+          "ROADS_AND_TRANSPORTATION": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 24
+          },
+          "WATER_SUPPLY": {
+            "precision": 1.0,
+            "recall": 0.5833,
+            "f1": 0.7368,
+            "support": 24
+          }
+        },
+        "confusion_matrix": [
+          [
+            25,
+            1,
+            0,
+            0,
+            0,
+            9,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            10,
+            0,
+            0,
+            0,
+            2,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            14,
+            0,
+            0,
+            2,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            18,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            11,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            34,
+            2,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            7,
+            3,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            0,
+            0,
+            0,
+            19,
+            3,
+            0,
+            0
+          ],
+          [
+            0,
+            7,
+            0,
+            0,
+            0,
+            3,
+            0,
+            0,
+            14
+          ]
+        ]
+      },
+      "bbmp_unseen": {
+        "support": 360,
+        "accuracy": 0.4417,
+        "macro_f1": 0.288,
+        "weighted_f1": 0.384,
+        "precision_macro": 0.3135,
+        "recall_macro": 0.3313,
+        "labels": [
+          "CONSTRUCTION_QUALITY",
+          "DRAINAGE_AND_FLOODING",
+          "ELECTRICITY_AND_UTILITIES",
+          "ENVIRONMENTAL_POLLUTION",
+          "PUBLIC_HEALTH_AND_SAFETY",
+          "REHABILITATION_AND_RESETTLEMENT",
+          "ROADS_AND_TRANSPORTATION",
+          "WATER_SUPPLY"
+        ],
+        "per_class": {
+          "CONSTRUCTION_QUALITY": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 0
+          },
+          "DRAINAGE_AND_FLOODING": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 60
+          },
+          "ELECTRICITY_AND_UTILITIES": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 60
+          },
+          "ENVIRONMENTAL_POLLUTION": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 60
+          },
+          "PUBLIC_HEALTH_AND_SAFETY": {
+            "precision": 0.5,
+            "recall": 0.0333,
+            "f1": 0.0625,
+            "support": 60
+          },
+          "REHABILITATION_AND_RESETTLEMENT": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "support": 0
+          },
+          "ROADS_AND_TRANSPORTATION": {
+            "precision": 0.37,
+            "recall": 0.6167,
+            "f1": 0.4625,
+            "support": 60
+          },
+          "WATER_SUPPLY": {
+            "precision": 0.6383,
+            "recall": 1.0,
+            "f1": 0.7792,
+            "support": 60
+          }
+        },
+        "confusion_matrix": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            19,
+            12,
+            29
+          ],
+          [
+            0,
+            0,
+            60,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            3,
+            0,
+            0,
+            1,
+            11,
+            44,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            14,
+            2,
+            37,
+            7,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0,
+            0,
+            1,
+            12,
+            37,
+            5
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            60
+          ]
+        ]
+      }
+    },
+    "urgency_xlmr": {
+      "nyc311_deleaked": {
+        "support": 189,
+        "accuracy": 0.8677,
+        "macro_f1": 0.8305,
+        "weighted_f1": 0.8674,
+        "precision_macro": 0.8576,
+        "recall_macro": 0.8208,
+        "labels": [
+          "CRITICAL",
+          "HIGH",
+          "LOW",
+          "MEDIUM"
+        ],
+        "per_class": {
+          "CRITICAL": {
+            "precision": 0.75,
+            "recall": 0.8182,
+            "f1": 0.7826,
+            "support": 22
+          },
+          "HIGH": {
+            "precision": 0.963,
+            "recall": 0.9286,
+            "f1": 0.9455,
+            "support": 84
+          },
+          "LOW": {
+            "precision": 0.9412,
+            "recall": 0.64,
+            "f1": 0.7619,
+            "support": 25
+          },
+          "MEDIUM": {
+            "precision": 0.7761,
+            "recall": 0.8966,
+            "f1": 0.832,
+            "support": 58
+          }
+        },
+        "confusion_matrix": [
+          [
+            18,
+            0,
+            0,
+            4
+          ],
+          [
+            3,
+            78,
+            0,
+            3
+          ],
+          [
+            1,
+            0,
+            16,
+            8
+          ],
+          [
+            2,
+            3,
+            1,
+            52
+          ]
+        ]
+      }
+    },
+    "lid_5lang_mbert": {
+      "multilingual_probe_25": {
+        "support": 25,
+        "accuracy": 0.76,
+        "macro_f1": 0.7533,
+        "weighted_f1": 0.7533,
+        "precision_macro": 0.8057,
+        "recall_macro": 0.76,
+        "labels": [
+          "en",
+          "kn",
+          "kn-Latn",
+          "te",
+          "te-Latn"
+        ],
+        "per_class": {
+          "en": {
+            "precision": 0.7143,
+            "recall": 1.0,
+            "f1": 0.8333,
+            "support": 5
+          },
+          "kn": {
+            "precision": 0.7143,
+            "recall": 1.0,
+            "f1": 0.8333,
+            "support": 5
+          },
+          "kn-Latn": {
+            "precision": 1.0,
+            "recall": 0.6,
+            "f1": 0.75,
+            "support": 5
+          },
+          "te": {
+            "precision": 1.0,
+            "recall": 0.6,
+            "f1": 0.75,
+            "support": 5
+          },
+          "te-Latn": {
+            "precision": 0.6,
+            "recall": 0.6,
+            "f1": 0.6,
+            "support": 5
+          }
+        },
+        "confusion_matrix": [
+          [
+            5,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            5,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            3,
+            0,
+            2
+          ],
+          [
+            0,
+            2,
+            0,
+            3,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            3
+          ]
+        ]
+      }
+    }
+  }
+}

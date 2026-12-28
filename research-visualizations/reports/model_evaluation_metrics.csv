@@ -1,0 +1,9 @@
+task,model,hf_model_name,support,accuracy,precision_macro,recall_macro,macro_f1,weighted_f1,best_val_macro_f1,train_seconds,source_file
+concern_5class,mbert,google-bert/bert-base-multilingual-cased,1614,1.0,1.0,1.0,1.0,1.0,1.0,510.05,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json
+concern_5class,xlmr,FacebookAI/xlm-roberta-base,1614,0.9994,0.9997,0.9995,0.9996,0.9994,1.0,,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json
+concern_12class,mbert,google-bert/bert-base-multilingual-cased,1614,1.0,1.0,1.0,1.0,1.0,1.0,540.94,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json
+concern_12class,xlmr,FacebookAI/xlm-roberta-base,1614,1.0,1.0,1.0,1.0,1.0,1.0,1413.59,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json
+urgency,mbert,google-bert/bert-base-multilingual-cased,1614,1.0,1.0,1.0,1.0,1.0,1.0,427.88,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json
+urgency,xlmr,FacebookAI/xlm-roberta-base,1614,1.0,1.0,1.0,1.0,1.0,1.0,1320.23,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json
+lid_5lang,mbert,google-bert/bert-base-multilingual-cased,256,1.0,1.0,1.0,1.0,1.0,1.0,107.49,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json
+lid_5lang,xlmr,FacebookAI/xlm-roberta-base,256,0.9961,0.9967,0.9967,0.9967,0.9961,1.0,333.14,ml-service/evaluation/results/mbert_vs_xlmr_comparison.json

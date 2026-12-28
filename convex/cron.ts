@@ -8,3 +8,7 @@ import { internal } from "./_generated/api";
 export const cron = cronJobs();
 
 cron.interval("classify-pending-feedback", { minutes: 5 }, internal.citizen_feedback.classifyPendingFeedback);
+
+// INT-01B: Automatic document processing trigger
+// Scans for pending documents every 5 minutes and triggers text extraction via ML service
+cron.interval("process-pending-documents", { minutes: 5 }, internal.document_processing_worker.processPendingDocuments);

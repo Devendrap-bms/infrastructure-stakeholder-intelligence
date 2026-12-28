@@ -216,6 +216,12 @@ export function normalizePaimanaRecord(record: any): {
   if (record.physical_progress_percentage !== null && record.physical_progress_percentage !== undefined) {
     contentParts.push(`Physical Progress (%): ${record.physical_progress_percentage}`);
   }
+  if (record.cost_overrun_pct !== null && record.cost_overrun_pct !== undefined) {
+    contentParts.push(`Cost Overrun (%): ${record.cost_overrun_pct}`);
+  }
+  if (record.delay_months !== null && record.delay_months !== undefined) {
+    contentParts.push(`Schedule Delay (Months): ${record.delay_months}`);
+  }
 
   // Include source text if available
   if (record.source_text) {
@@ -227,52 +233,63 @@ export function normalizePaimanaRecord(record: any): {
   const name = (record.project_name || "").toLowerCase();
   const sector = (record.sector || "").toLowerCase();
 
-  if (name.includes("transmission") || name.includes("power") || sector.includes("transmission")) {
+  if (name.includes("transmission") || name.includes("power") || sector.includes("transmission") || sector.includes("power")) {
     infrastructureTypes.push("power_transmission");
   }
-  if (name.includes("railway") || name.includes("rail") || name.includes("metro") || sector.includes("railway")) {
+  if (name.includes("railway") || name.includes("rail") || name.includes("metro") || sector.includes("railway") || sector.includes("urban public transport")) {
     infrastructureTypes.push("railway");
+  }
+  if (name.includes("bridge") || name.includes("rob") || name.includes("flyover") || name.includes("viaduct")) {
+    infrastructureTypes.push("bridge");
   }
   if (name.includes("road") || name.includes("highway") || name.includes("nh-") || sector.includes("road")) {
     infrastructureTypes.push("road_highway");
   }
-  if (name.includes("water") || name.includes("sewerage") || sector.includes("water")) {
+  if (name.includes("water") || name.includes("sewerage") || name.includes("dam") || name.includes("irrigation") || sector.includes("water")) {
     infrastructureTypes.push("water_supply");
   }
-  if (name.includes("gas") || name.includes("pipeline") || name.includes("petroleum")) {
+  if (name.includes("gas") || name.includes("pipeline") || name.includes("petroleum") || sector.includes("petroleum")) {
     infrastructureTypes.push("gas_pipeline");
   }
-  if (name.includes("metal") || name.includes("mineral") || name.includes("steel") || name.includes("nmdc")) {
+  if (name.includes("metal") || name.includes("mineral") || name.includes("steel") || name.includes("nmdc") || sector.includes("steel") || sector.includes("coal")) {
     infrastructureTypes.push("mining_metallurgy");
   }
-  if (name.includes("hospital") || name.includes("hospital") || name.includes("health")) {
+  if (name.includes("hospital") || name.includes("health") || sector.includes("health")) {
     infrastructureTypes.push("healthcare");
   }
   if (name.includes("industrial") || name.includes("manufacturing") || name.includes("cluster")) {
     infrastructureTypes.push("industrial_corridor");
   }
-  if (name.includes("airport") || name.includes("atf")) {
+  if (name.includes("airport") || name.includes("atf") || sector.includes("aviation")) {
     infrastructureTypes.push("airport_aviation");
   }
   if (name.includes("refinery") || name.includes("petrochemical")) {
     infrastructureTypes.push("refinery_petrochemical");
   }
+  if (name.includes("telecom") || name.includes("4g") || name.includes("5g") || name.includes("bsnl") || sector.includes("telecommunication")) {
+    infrastructureTypes.push("telecom");
+  }
+  if (name.includes("smart city") || name.includes("housing") || sector.includes("real estate") || sector.includes("urban")) {
+    infrastructureTypes.push("urban_development");
+  }
 
   // Deduplicate
   const uniqueInfraTypes = [...new Set(infrastructureTypes)];
 
-  // Map to risk categories based on sector/infrastructure type
+  // Map to risk categories based on sector/infrastructure type and observed overruns/delays
   const relatedCategories: string[] = [];
-  if (uniqueInfraTypes.some(t => ["power_transmission", "gas_pipeline", "refinery_petrochemical", "mining_metallurgy"].includes(t))) {
+  if (uniqueInfraTypes.some(t => ["power_transmission", "gas_pipeline", "refinery_petrochemical", "mining_metallurgy", "water_supply"].includes(t))) {
     relatedCategories.push("environmental");
     relatedCategories.push("technical");
   }
-  if (uniqueInfraTypes.some(t => ["railway", "road_highway", "airport_aviation", "water_supply"].includes(t))) {
+  if (uniqueInfraTypes.some(t => ["railway", "road_highway", "bridge", "airport_aviation", "water_supply", "urban_development", "healthcare"].includes(t))) {
     relatedCategories.push("social");
     relatedCategories.push("technical");
   }
-  if (uniqueInfraTypes.some(t => ["industrial_corridor", "mining_metallurgy"].includes(t))) {
+  if (uniqueInfraTypes.some(t => ["industrial_corridor", "mining_metallurgy"].includes(t)) || (record.cost_overrun_pct && record.cost_overrun_pct > 5)) {
     relatedCategories.push("financial");
+  }
+  if ((record.delay_months && record.delay_months > 6) || uniqueInfraTypes.some(t => ["road_highway", "railway", "industrial_corridor"].includes(t))) {
     relatedCategories.push("legal");
   }
 
@@ -458,6 +475,9 @@ const PAIMANA_INGESTION_RECORD = v.object({
   revised_cost_crore: v.union(v.number(), v.null()),
   cumulative_expenditure_crore: v.union(v.number(), v.null()),
   physical_progress_percentage: v.union(v.number(), v.null()),
+  cost_overrun_pct: v.optional(v.union(v.number(), v.null())),
+  delay_months: v.optional(v.union(v.number(), v.null())),
+  source_attribution: v.optional(v.union(v.string(), v.null())),
   extraction_status: v.string(),
   source_text: v.string(),
 });
@@ -713,5 +733,97 @@ export const deleteHistoricalEvidence = mutation({
     await ctx.db.delete(args.evidenceId);
 
     return { success: true };
+  },
+});
+
+async function performHistoricalSummariesIngestionInner(
+  ctx: any,
+  args: {
+    records: Array<{
+      title: string;
+      source: string;
+      content: string;
+      relatedCategories: string[];
+      infrastructureTypes: string[];
+      date: string | null;
+    }>;
+  },
+) {
+  const now = Date.now();
+  let created = 0;
+  let skipped = 0;
+  const evidenceIds: string[] = [];
+
+  for (const rec of args.records) {
+    const normalizedTitle = normalizeProjectName(rec.title);
+    const existing = await ctx.db
+      .query("historical_evidence")
+      .withIndex("by_dedup_key", (q: any) =>
+        q.eq("reportMonth", null)
+          .eq("projectSerialNumber", null)
+          .eq("projectNameNormalized", normalizedTitle),
+      )
+      .first();
+
+    if (existing) {
+      skipped++;
+      continue;
+    }
+
+    const id = await ctx.db.insert("historical_evidence", {
+      title: rec.title,
+      source: rec.source,
+      content: rec.content,
+      relatedCategories: rec.relatedCategories,
+      infrastructureTypes: rec.infrastructureTypes,
+      date: rec.date,
+      fetchedAt: now,
+      reportMonth: null,
+      projectSerialNumber: null,
+      projectNameNormalized: normalizedTitle,
+      dateTimestamp: parseDateStringToTimestamp(rec.date),
+    });
+    evidenceIds.push(id);
+    created++;
+  }
+
+  return { created, skipped, evidenceIds };
+}
+
+export const performHistoricalSummariesIngestion = internalMutation({
+  args: {
+    records: v.array(
+      v.object({
+        title: v.string(),
+        source: v.string(),
+        content: v.string(),
+        relatedCategories: v.array(v.string()),
+        infrastructureTypes: v.array(v.string()),
+        date: v.union(v.string(), v.null()),
+      }),
+    ),
+  },
+  handler: performHistoricalSummariesIngestionInner,
+});
+
+export const ingestHistoricalSummaries = mutation({
+  args: {
+    records: v.array(
+      v.object({
+        title: v.string(),
+        source: v.string(),
+        content: v.string(),
+        relatedCategories: v.array(v.string()),
+        infrastructureTypes: v.array(v.string()),
+        date: v.union(v.string(), v.null()),
+      }),
+    ),
+  },
+  handler: async (ctx: any, args) => {
+    const currentUser = await checkUserAuthorized(ctx);
+    if (currentUser.role !== "admin" && currentUser.role !== "analyst") {
+      throw new Error("Unauthorized: Admin or analyst access required");
+    }
+    return performHistoricalSummariesIngestionInner(ctx, args);
   },
 });

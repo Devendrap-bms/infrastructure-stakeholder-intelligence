@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import {
   citizenAlias,
+  listAccessibleProjects,
   OFFICIAL_ROLES,
   requireActiveUser,
   requireRole,
@@ -11,37 +12,9 @@ import { notifyUser } from "./notifications";
 
 const DAY = 24 * 60 * 60 * 1000;
 
-// Projects an official may see. Mirrors listProjects so numbers match the lists.
+// Projects an official may see. Strict user-level isolation.
 async function accessibleProjects(ctx: any, user: any): Promise<any[]> {
-  if (user.role === "admin" || user.role === "analyst") {
-    return await ctx.db.query("projects").collect();
-  }
-  if (user.role === "department_admin") {
-    if (!user.departmentId) return [];
-    return await ctx.db
-      .query("projects")
-      .withIndex("by_department", (q: any) => q.eq("departmentId", user.departmentId))
-      .collect();
-  }
-  if (user.role === "project_manager") {
-    const owned = await ctx.db
-      .query("projects")
-      .withIndex("by_owner", (q: any) => q.eq("ownerId", user.authId))
-      .collect();
-    const memberships = await ctx.db
-      .query("project_members")
-      .withIndex("user_projects", (q: any) => q.eq("userId", user.authId))
-      .collect();
-    const map = new Map<string, any>(owned.map((p: any) => [p._id, p]));
-    for (const m of memberships) {
-      if (!map.has(m.projectId)) {
-        const p = await ctx.db.get(m.projectId);
-        if (p) map.set(p._id, p);
-      }
-    }
-    return [...map.values()];
-  }
-  return [];
+  return await listAccessibleProjects(ctx, user);
 }
 
 function isUnclassified(f: any) {

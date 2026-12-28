@@ -1,10 +1,6 @@
 import { v } from "convex/values";
 import { documentVisibilityValidator } from "./project_fields";
-import {
-  mutation,
-  query,
-  httpAction,
-} from "./_generated/server";
+import { mutation, query, httpAction } from "./_generated/server";
 import { authComponent } from "./auth";
 import { internal } from "./_generated/api";
 
@@ -40,7 +36,12 @@ type AppUser = {
   authId: string;
   name: string;
   email: string;
-  role: "admin" | "department_admin" | "project_manager" | "analyst" | "citizen";
+  role:
+    | "admin"
+    | "department_admin"
+    | "project_manager"
+    | "analyst"
+    | "citizen";
   verificationStatus: "unverified" | "verified";
   isBlocked: boolean;
   registrationCompleted: boolean;
@@ -62,7 +63,9 @@ function validateFileName(fileName: string) {
 
 function validateSupportedFile(fileName: string, mimeType: string) {
   const normalizedName = validateFileName(fileName);
-  const extension = normalizedName.slice(normalizedName.lastIndexOf(".")).toLowerCase();
+  const extension = normalizedName
+    .slice(normalizedName.lastIndexOf("."))
+    .toLowerCase();
   if (
     !ALLOWED_MIME_TYPES.includes(mimeType) ||
     MIME_TYPE_BY_EXTENSION[extension] !== mimeType
@@ -111,8 +114,11 @@ async function checkProjectAccess(
   if (!project) throw new Error("Project not found");
 
   if (currentUser.role === "citizen") return "none";
-  if (currentUser.role === "admin") return "owner";
-  if (currentUser.role === "analyst") return "member";
+  if (currentUser.role === "admin") {
+    return project.ownerId === currentUser.authId ? "owner" : "none";
+  }
+
+  if (project.ownerId === currentUser.authId) return "owner";
 
   const membership = (await db
     .query("project_members")
@@ -121,40 +127,6 @@ async function checkProjectAccess(
     )
     .first()) as any;
 
-  if (currentUser.role === "department_admin") {
-    if (
-      !project.departmentId ||
-      project.departmentId !== currentUser.departmentId
-    ) {
-      return "none";
-    }
-    const departmentMembership = await db
-      .query("department_members")
-      .withIndex("by_department_user", (q: any) =>
-        q
-          .eq("departmentId", project.departmentId)
-          .eq("userId", currentUser.authId),
-      )
-      .first();
-    return departmentMembership?.role === "admin" ? "member" : "none";
-  }
-
-  if (
-    project.departmentId &&
-    project.departmentId !== currentUser.departmentId
-  ) {
-    const departmentMembership = await db
-      .query("department_members")
-      .withIndex("by_department_user", (q: any) =>
-        q
-          .eq("departmentId", project.departmentId)
-          .eq("userId", currentUser.authId),
-      )
-      .first();
-    if (!departmentMembership) return "none";
-  }
-
-  if (project.ownerId === currentUser.authId) return "owner";
   return membership ? "member" : "none";
 }
 
@@ -164,9 +136,20 @@ async function checkDocumentWriteAccess(
   currentUser: AppUser,
   accessLevel: "owner" | "member" | "none",
 ) {
-  if (currentUser.role === "admin") return;
-  if (currentUser.role !== "project_manager" || accessLevel === "none") {
-    throw new Error("Unauthorized: Project manager access required");
+  if (accessLevel === "none") {
+    throw new Error("You don't have permission to access this project");
+  }
+  if (currentUser.role === "admin") {
+    if (accessLevel !== "owner") {
+      throw new Error("You don't have permission to access this project");
+    }
+    return;
+  }
+  if (
+    currentUser.role !== "project_manager" &&
+    currentUser.role !== "department_admin"
+  ) {
+    throw new Error("You don't have permission to modify documents in this project");
   }
   if (accessLevel === "owner") return;
 
@@ -177,7 +160,7 @@ async function checkDocumentWriteAccess(
     )
     .first();
   if (membership?.role !== "editor") {
-    throw new Error("Unauthorized: Project editor access required");
+    throw new Error("You don't have permission to modify documents in this project");
   }
 }
 
@@ -306,10 +289,10 @@ export const storeDocument = mutation({
       accessLevel,
     );
 
-    const storageMetadata = await (ctx.db as any).system.get(
+    const storageMetadata = (await (ctx.db as any).system.get(
       "_storage",
       args.storageId,
-    ) as { size?: number; contentType?: string } | null;
+    )) as { size?: number; contentType?: string } | null;
 
     if (!storageMetadata) {
       throw new Error("Storage object not found for provided storageId");
@@ -372,6 +355,12 @@ export const storeDocument = mutation({
         description: args.metadata.description,
       },
     });
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.document_processing_worker.processDocumentExtraction,
+      { documentId },
+    );
 
     return { documentId, duplicate: false };
   },
@@ -438,10 +427,10 @@ export const uploadDocument = mutation({
       accessLevel,
     );
 
-    const storageMetadata = await (ctx.db as any).system.get(
+    const storageMetadata = (await (ctx.db as any).system.get(
       "_storage",
       args.storageId,
-    ) as { size?: number; contentType?: string } | null;
+    )) as { size?: number; contentType?: string } | null;
 
     if (!storageMetadata) {
       throw new Error("Storage object not found for provided storageId");
@@ -504,6 +493,12 @@ export const uploadDocument = mutation({
         description: args.metadata.description,
       },
     });
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.document_processing_worker.processDocumentExtraction,
+      { documentId },
+    );
 
     return { documentId, duplicate: false };
   },
@@ -577,10 +572,12 @@ export const getDocumentProcessingStatus = query({
 
     const failureReason =
       document.processingStatus === "failed"
-        ? document.processingError?.replace(
-            /(?:Bearer\s+|password=|api[_-]?key=)[^\s,]+/gi,
-            "[REDACTED]",
-          ).slice(0, 1000)
+        ? document.processingError
+            ?.replace(
+              /(?:Bearer\s+|password=|api[_-]?key=)[^\s,]+/gi,
+              "[REDACTED]",
+            )
+            .slice(0, 1000)
         : undefined;
 
     return {
@@ -597,7 +594,10 @@ export const getDocumentProcessingStatus = query({
               storedChunks: chunks.length,
               totalChunks: document.totalChunks,
             }
-          : { storedChunks: chunks.length, totalChunks: document.totalChunks ?? 0 },
+          : {
+              storedChunks: chunks.length,
+              totalChunks: document.totalChunks ?? 0,
+            },
       evidenceStatus:
         document.entityExtractionStatus === "completed"
           ? "generated"
@@ -611,7 +611,7 @@ export const getDocumentProcessingStatus = query({
         document.processingStatus === "failed" &&
         (currentUser.role === "admin" ||
           currentUser.role === "project_manager" ||
-        currentUser.role === "department_admin"),
+          currentUser.role === "department_admin"),
       verificationStatus: document.verificationStatus,
       updatedAt: document.updatedAt,
     };
@@ -811,7 +811,11 @@ export const claimDocumentForProcessing = mutation({
       updatedAt: now,
     });
 
-    return { success: true, documentId: args.documentId, processingAttempt: newAttempt };
+    return {
+      success: true,
+      documentId: args.documentId,
+      processingAttempt: newAttempt,
+    };
   },
 });
 
@@ -930,7 +934,7 @@ export const setDocumentTotalChunks = mutation({
 const MAX_CHUNK_BYTE_SIZE = 30 * 1024; // 30 KiB
 
 function getUtf8ByteLength(str: string): number {
-  return Buffer.byteLength(str, "utf8");
+  return new TextEncoder().encode(str).byteLength;
 }
 
 function validateChunkSize(text: string): void {
@@ -988,7 +992,9 @@ export const markDocumentProcessingCompleted = mutation({
     }
 
     if (document.totalChunks === undefined || document.totalChunks < 1) {
-      throw new Error("Document cannot complete before expected chunks are recorded");
+      throw new Error(
+        "Document cannot complete before expected chunks are recorded",
+      );
     }
 
     // Verify all expected chunks are persisted (verify by documentId, version, and processingAttempt)
@@ -1010,7 +1016,9 @@ export const markDocumentProcessingCompleted = mutation({
       }
 
       // Verify chunk indexes are contiguous starting from 0
-      const sortedChunks = actualChunks.sort((a: any, b: any) => a.chunkIndex - b.chunkIndex);
+      const sortedChunks = actualChunks.sort(
+        (a: any, b: any) => a.chunkIndex - b.chunkIndex,
+      );
       for (let i = 0; i < sortedChunks.length; i++) {
         if (sortedChunks[i].chunkIndex !== i) {
           throw new Error(
@@ -1036,10 +1044,14 @@ export const markDocumentProcessingCompleted = mutation({
     });
 
     // Schedule entity extraction for Knowledge Graph integration
-    await ctx.scheduler.runAfter(0, internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
-      documentId: args.documentId,
-      processingAttempt: args.processingAttempt,
-    });
+    await ctx.scheduler.runAfter(
+      0,
+      internal.document_kb_integration.extractEntitiesFromDocumentInternal,
+      {
+        documentId: args.documentId,
+        processingAttempt: args.processingAttempt,
+      },
+    );
 
     return {
       success: true,
@@ -1065,9 +1077,7 @@ export const retryDocumentProcessing = mutation({
     if (!document) throw new Error("Document not found");
 
     if (document.processingStatus !== "failed") {
-      throw new Error(
-        'Only documents with "failed" status can be retried',
-      );
+      throw new Error('Only documents with "failed" status can be retried');
     }
 
     const accessLevel = await checkProjectAccess(
@@ -1096,7 +1106,17 @@ export const retryDocumentProcessing = mutation({
       updatedAt: Date.now(),
     });
 
-    return { success: true, documentId: args.documentId, processingAttempt: newAttempt };
+    await ctx.scheduler.runAfter(
+      0,
+      internal.document_processing_worker.processDocumentExtraction,
+      { documentId: args.documentId },
+    );
+
+    return {
+      success: true,
+      documentId: args.documentId,
+      processingAttempt: newAttempt,
+    };
   },
 });
 
@@ -1125,9 +1145,7 @@ export const getNextPendingDocument = query({
     const document = await ctx.db
       .query("documents")
       .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
-      .filter((q: any) =>
-        q.eq(q.field("processingStatus"), "pending"),
-      )
+      .filter((q: any) => q.eq(q.field("processingStatus"), "pending"))
       .limit(1)
       .first();
 
@@ -1166,9 +1184,7 @@ export const getAbandonedDocuments = query({
     const documents = await ctx.db
       .query("documents")
       .withIndex("by_project", (q: any) => q.eq("projectId", args.projectId))
-      .filter((q: any) =>
-        q.eq(q.field("processingStatus"), "processing"),
-      )
+      .filter((q: any) => q.eq(q.field("processingStatus"), "processing"))
       .collect();
 
     return documents.filter((document: any) =>
@@ -1466,90 +1482,108 @@ export const getDocumentTextChunkCount = query({
  * POST /api/documents/{documentId}/extract-entities
  * Body: { minConfidence?: number }
  */
-export const extractEntitiesHandler = httpAction(async (ctx: any, request: Request) => {
-  const url = new URL(request.url);
-  const documentId = url.pathname.split("/").pop();
+export const extractEntitiesHandler = httpAction(
+  async (ctx: any, request: Request) => {
+    const url = new URL(request.url);
+    const documentId = url.pathname.split("/").pop();
 
-  if (!documentId) {
-    return new Response(JSON.stringify({ error: "Document ID required in path" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
+    if (!documentId) {
+      return new Response(
+        JSON.stringify({ error: "Document ID required in path" }),
+        {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
 
-  // Authentication check - require valid session
-  const user = await checkUserAuthorized(ctx);
-  if (!user) {
-    return new Response(JSON.stringify({ error: "Authentication required" }), {
-      status: 401,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
+    // Authentication check - require valid session
+    const user = await checkUserAuthorized(ctx);
+    if (!user) {
+      return new Response(
+        JSON.stringify({ error: "Authentication required" }),
+        {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
 
-  // Verify user has project access via the document
-  const document = await ctx.db
-    .query("documents")
-    .filter((q: any) => q.eq(q.field("_id"), documentId))
-    .first();
+    // Verify user has project access via the document
+    const document = await ctx.db
+      .query("documents")
+      .filter((q: any) => q.eq(q.field("_id"), documentId))
+      .first();
 
-  if (!document) {
-    return new Response(JSON.stringify({ error: "Document not found" }), {
-      status: 404,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-
-  const accessLevel = await checkProjectAccess(ctx, document.projectId, user);
-  if (accessLevel === "none") {
-    return new Response(JSON.stringify({ error: "Unauthorized: Project access required" }), {
-      status: 403,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-  try {
-    await checkDocumentWriteAccess(
-      ctx,
-      document.projectId,
-      user,
-      accessLevel,
-    );
-  } catch (error) {
-    return new Response(
-      JSON.stringify({
-        error: error instanceof Error ? error.message : "Unauthorized",
-      }),
-      { status: 403, headers: { "Content-Type": "application/json" } },
-    );
-  }
-
-  try {
-    const result = await ctx.runMutation(internal.document_kb_integration.extractEntitiesFromDocumentInternal, {
-      documentId: documentId as any,
-    });
-
-    if (!result.success) {
-      return new Response(JSON.stringify(result), {
-        status: 500,
+    if (!document) {
+      return new Response(JSON.stringify({ error: "Document not found" }), {
+        status: 404,
         headers: { "Content-Type": "application/json" },
       });
     }
 
-    return new Response(JSON.stringify(result), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  } catch (e) {
-    const message = (e as Error).message;
-    const status = message.includes("Unauthorized") ? 401 :
-                   message.includes("not found") ? 404 :
-                   message.includes("for entity extraction") ? 400 : 500;
+    const accessLevel = await checkProjectAccess(ctx, document.projectId, user);
+    if (accessLevel === "none") {
+      return new Response(
+        JSON.stringify({ error: "Unauthorized: Project access required" }),
+        {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
+    try {
+      await checkDocumentWriteAccess(
+        ctx,
+        document.projectId,
+        user,
+        accessLevel,
+      );
+    } catch (error) {
+      return new Response(
+        JSON.stringify({
+          error: error instanceof Error ? error.message : "Unauthorized",
+        }),
+        { status: 403, headers: { "Content-Type": "application/json" } },
+      );
+    }
 
-    return new Response(JSON.stringify({ error: message }), {
-      status,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-});
+    try {
+      const result = await ctx.runMutation(
+        internal.document_kb_integration.extractEntitiesFromDocumentInternal,
+        {
+          documentId: documentId as any,
+        },
+      );
+
+      if (!result.success) {
+        return new Response(JSON.stringify(result), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify(result), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch (e) {
+      const message = (e as Error).message;
+      const status = message.includes("Unauthorized")
+        ? 401
+        : message.includes("not found")
+          ? 404
+          : message.includes("for entity extraction")
+            ? 400
+            : 500;
+
+      return new Response(JSON.stringify({ error: message }), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  },
+);
 
 // Officials with document write access change who can see a document.
 export const setDocumentVisibility = mutation({

@@ -549,7 +549,8 @@ async function extractEntitiesImpl(
         evidenceRef: args.documentId,
         sourcePassage: passage,
         evidenceType: "inferred_relationship",
-        confidence: 0.5,
+        evidenceCategory: "DOCUMENTED",
+        confidence: undefined,
         createdBy: systemUser.authId,
         createdAt: now,
       });
@@ -628,15 +629,54 @@ async function extractEntitiesImpl(
       updatedAt: now,
     });
 
-    await ctx.scheduler.runAfter(
-      0,
-      internal.riskInternal.generateRiskCandidatesInternalMutation,
-      {
-        projectId: document.projectId,
-        maxCandidates: 10,
-        userAuthId: "system:document-risk-automation",
-      },
-    );
+    // If the project is published, trigger/refresh initial risk analysis
+    const proj = await ctx.db.get(document.projectId);
+    if (proj && proj.publicationStatus === "published") {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.riskInternal.runInitialRiskAnalysis,
+        {
+          projectId: document.projectId,
+        },
+      );
+    }
+
+    // Create passage-level evidence from the document's extracted text chunks
+    // Find risks linked to this document (created by generateRiskCandidates)
+    try {
+      const docRisks = await ctx.db
+        .query("evidence_items")
+        .withIndex("by_evidence_type", (q: any) => q.eq("evidenceType", "DOCUMENTED"))
+        .collect();
+      const riskIdsForDoc = new Set<string>();
+      for (const ev of docRisks) {
+        if (ev.evidenceRef === args.documentId) {
+          riskIdsForDoc.add(ev.riskId);
+        }
+      }
+      // Also check for risks created during this entity extraction
+      const allEvidence = await ctx.db
+        .query("evidence_items")
+        .collect();
+      for (const ev of allEvidence) {
+        if (ev.evidenceRef === args.documentId && ev.riskId) {
+          riskIdsForDoc.add(ev.riskId);
+        }
+      }
+
+      for (const riskId of riskIdsForDoc) {
+        await createEvidenceFromDocumentHandler(ctx, {
+          documentId: args.documentId,
+          riskId,
+          processingAttempt: args.processingAttempt,
+        });
+      }
+    } catch (e) {
+      // Evidence creation failure should not fail entity extraction
+      console.error(
+        `Failed to create passage-level evidence for document ${args.documentId}: ${(e as Error).message}`,
+      );
+    }
 
     return {
       success: true,
@@ -686,6 +726,169 @@ export const extractEntitiesFromDocumentInternal = internalMutation({
   handler: extractEntitiesImpl,
 });
 
+// Minimum passage length to create evidence (avoid noise fragments)
+const MIN_EVIDENCE_PASSAGE_LENGTH = 20;
+
+function isRelevantPassage(text: string): boolean {
+  const trimmed = (text || "").trim();
+  if (trimmed.length < MIN_EVIDENCE_PASSAGE_LENGTH) return false;
+  if (/^[\s\d\W_]+$/.test(trimmed)) return false;
+  return true;
+}
+
+/**
+ * Create passage-level evidence items from a processed document's extracted text chunks.
+ *
+ * - evidenceType: DOCUMENTED (information explicitly supported by official documents)
+ * - sourceEvidenceType: verified_fact (derived from the document source, not caller-supplied)
+ * - verificationStatus: unverified (requires explicit human verification; processing completion does not equal verification)
+ * - Deduplication: skips chunks whose sourcePassage already exists for the risk, preventing duplicates across retries
+ * - Project isolation: risk must belong to the same project as the document
+ * - No fabricated confidence, verification, or source references
+ */
+export async function createEvidenceFromDocumentHandler(
+  ctx: any,
+  args: { documentId: string; riskId?: string; processingAttempt?: number },
+): Promise<{
+  success: boolean;
+  documentId: string;
+  riskId: string | null;
+  projectId: string;
+  documentName: string;
+  chunksTotal: number;
+  evidenceCreated: number;
+  evidenceSkipped: number;
+  reason?: string;
+}> {
+  const document = await ctx.db.get(args.documentId);
+  if (!document) throw new Error("Document not found");
+
+  if (document.processingStatus !== "completed") {
+    throw new Error("Document must be fully processed before creating evidence");
+  }
+
+  if (
+    args.processingAttempt !== undefined &&
+    document.processingAttempt !== args.processingAttempt
+  ) {
+    throw new Error(
+      `Stale processing attempt: document is at attempt ${document.processingAttempt}, request was for attempt ${args.processingAttempt}`,
+    );
+  }
+
+  const now = Date.now();
+  let riskId = args.riskId ?? null;
+
+  // Resolve or validate risk
+  if (riskId) {
+    const risk = await ctx.db.get(riskId);
+    if (!risk) throw new Error("Risk not found");
+    if (risk.projectId !== document.projectId) {
+      throw new Error("Risk does not belong to the same project as the document");
+    }
+  }
+
+  // Get text chunks for this document version and attempt
+  const chunks = await ctx.db
+    .query("document_texts")
+    .withIndex("by_document_version", (q: any) =>
+      q
+        .eq("documentId", args.documentId)
+        .eq("documentVersion", document.version)
+        .eq("processingAttempt", document.processingAttempt),
+    )
+    .collect();
+
+  if (!riskId) {
+    // Find an existing risk that already has evidence from this document
+    const docEvidence = chunks.length > 0
+      ? await ctx.db
+          .query("evidence_items")
+          .withIndex("by_risk", (q: any) =>
+            q.eq("riskId", ctx.db.get(args.documentId)?.projectId),
+          )
+          .collect()
+      : [];
+    const existingByDoc = await ctx.db.query("evidence_items").collect();
+    const docEvidenceMatch = existingByDoc.find(
+      (e: any) => e.evidenceRef === args.documentId,
+    );
+    if (!docEvidenceMatch) {
+      return {
+        success: true,
+        documentId: args.documentId,
+        riskId: null,
+        projectId: document.projectId,
+        documentName: document.fileName,
+        chunksTotal: chunks.length,
+        evidenceCreated: 0,
+        evidenceSkipped: 0,
+        reason: "No risk found for document - create a risk first",
+      };
+    }
+    riskId = docEvidenceMatch.riskId;
+  }
+
+  // Get existing evidence passages for this risk (dedup across retries)
+  const existingEvidence = await ctx.db
+    .query("evidence_items")
+    .withIndex("by_risk", (q: any) => q.eq("riskId", riskId))
+    .collect();
+  const existingPassages = new Set(
+    existingEvidence.map((e: any) => e.sourcePassage),
+  );
+
+  let created = 0;
+  let skipped = 0;
+
+  for (const chunk of chunks) {
+    if (!isRelevantPassage(chunk.text)) {
+      skipped++;
+      continue;
+    }
+
+    const sourcePassage = `Chunk ${chunk.chunkIndex}: ${chunk.text}`;
+    if (existingPassages.has(sourcePassage)) {
+      skipped++;
+      continue;
+    }
+
+    await ctx.db.insert("evidence_items", {
+      riskId,
+      evidenceType: "DOCUMENTED",
+      evidenceRef: args.documentId,
+      sourceEvidenceType: "verified_fact",
+      relevance: "primary",
+      evidenceStrength: "unverified",
+      verificationStatus: "unverified",
+      sourcePassage,
+      addedBy: "system:document-evidence-creation",
+      addedAt: now,
+    });
+    created++;
+  }
+
+  return {
+    success: true,
+    documentId: args.documentId,
+    riskId,
+    projectId: document.projectId,
+    documentName: document.fileName,
+    chunksTotal: chunks.length,
+    evidenceCreated: created,
+    evidenceSkipped: skipped,
+  };
+}
+
+export const createEvidenceFromDocument = internalMutation({
+  args: {
+    documentId: v.id("documents"),
+    riskId: v.optional(v.id("risks")),
+    processingAttempt: v.optional(v.number()),
+  },
+  handler: createEvidenceFromDocumentHandler,
+});
+
 /**
  * Query to get extraction status for a document
  */
@@ -705,10 +908,9 @@ export const getDocumentExtractionStatus = query({
     const project = await db.get(document.projectId);
     if (!project) throw new Error("Project not found");
     if (currentUser.role === "citizen") {
-      throw new Error("Unauthorized: Project access required");
+      throw new Error("You don't have permission to access this project");
     }
     const canAccess =
-      currentUser.role === "admin" ||
       project.ownerId === currentUser.authId ||
       (await db
         .query("project_members")
@@ -719,7 +921,7 @@ export const getDocumentExtractionStatus = query({
         )
         .first()) !== null;
     if (!canAccess) {
-      throw new Error("Unauthorized: Project access required");
+      throw new Error("You don't have permission to access this project");
     }
 
     // Get entities linked to this document

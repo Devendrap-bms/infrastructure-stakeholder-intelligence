@@ -1,0 +1,868 @@
+{
+  "task": "concern_12class",
+  "model_tag": "xlmr",
+  "hf_model_name": "FacebookAI/xlm-roberta-base",
+  "checkpoint_dir": "ml-service\\models\\concern_12class\\xlmr",
+  "device": "cuda",
+  "cuda_gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "hyperparameters": {
+    "seed": 42,
+    "batch_size": 8,
+    "grad_accum": 4,
+    "effective_batch_size": 32,
+    "learning_rate": 2e-05,
+    "epochs": 3,
+    "max_length": 160,
+    "fp16": true
+  },
+  "train_seconds": 1413.59,
+  "best_val_macro_f1": 1.0,
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.7292,
+      "val_macro_f1": 0.8086,
+      "val_accuracy": 0.9894
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.0261,
+      "val_macro_f1": 1.0,
+      "val_accuracy": 1.0
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.0061,
+      "val_macro_f1": 1.0,
+      "val_accuracy": 1.0
+    }
+  ],
+  "test_overall": {
+    "status": "EVALUATED",
+    "support": 1614,
+    "macro_f1": 1.0,
+    "weighted_f1": 1.0,
+    "micro_f1": 1.0,
+    "accuracy": 1.0,
+    "precision_macro": 1.0,
+    "recall_macro": 1.0,
+    "per_class": {
+      "CONSTRUCTION_QUALITY": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 35
+      },
+      "DRAINAGE_AND_FLOODING": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 12
+      },
+      "ELECTRICITY_AND_UTILITIES": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 86
+      },
+      "ENVIRONMENTAL_POLLUTION": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 19
+      },
+      "NOISE_AND_DUST_POLLUTION": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 11
+      },
+      "OTHER_UNCLASSIFIED": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 1125
+      },
+      "PUBLIC_HEALTH_AND_SAFETY": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 36
+      },
+      "REHABILITATION_AND_RESETTLEMENT": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 10
+      },
+      "ROADS_AND_TRANSPORTATION": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 164
+      },
+      "WATER_SUPPLY": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 116
+      }
+    },
+    "confusion_matrix": [
+      [
+        35,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        12,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        86,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        19,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        11,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1125,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        36,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        10,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        164,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        116
+      ]
+    ],
+    "labels": [
+      "CONSTRUCTION_QUALITY",
+      "DRAINAGE_AND_FLOODING",
+      "ELECTRICITY_AND_UTILITIES",
+      "ENVIRONMENTAL_POLLUTION",
+      "NOISE_AND_DUST_POLLUTION",
+      "OTHER_UNCLASSIFIED",
+      "PUBLIC_HEALTH_AND_SAFETY",
+      "REHABILITATION_AND_RESETTLEMENT",
+      "ROADS_AND_TRANSPORTATION",
+      "WATER_SUPPLY"
+    ]
+  },
+  "test_by_source": {
+    "nyc_311": {
+      "status": "EVALUATED",
+      "support": 189,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.9,
+      "recall_macro": 0.9,
+      "per_class": {
+        "CONSTRUCTION_QUALITY": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 35
+        },
+        "DRAINAGE_AND_FLOODING": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 12
+        },
+        "ELECTRICITY_AND_UTILITIES": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 18
+        },
+        "ENVIRONMENTAL_POLLUTION": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 19
+        },
+        "NOISE_AND_DUST_POLLUTION": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 11
+        },
+        "OTHER_UNCLASSIFIED": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "PUBLIC_HEALTH_AND_SAFETY": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 36
+        },
+        "REHABILITATION_AND_RESETTLEMENT": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 10
+        },
+        "ROADS_AND_TRANSPORTATION": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 24
+        },
+        "WATER_SUPPLY": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 24
+        }
+      },
+      "confusion_matrix": [
+        [
+          35,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          12,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          18,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          19,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          11,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          36,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          24,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          24
+        ]
+      ],
+      "labels": [
+        "CONSTRUCTION_QUALITY",
+        "DRAINAGE_AND_FLOODING",
+        "ELECTRICITY_AND_UTILITIES",
+        "ENVIRONMENTAL_POLLUTION",
+        "NOISE_AND_DUST_POLLUTION",
+        "OTHER_UNCLASSIFIED",
+        "PUBLIC_HEALTH_AND_SAFETY",
+        "REHABILITATION_AND_RESETTLEMENT",
+        "ROADS_AND_TRANSPORTATION",
+        "WATER_SUPPLY"
+      ]
+    },
+    "synthetic_template_generated": {
+      "status": "EVALUATED",
+      "support": 1425,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 0.4,
+      "recall_macro": 0.4,
+      "per_class": {
+        "CONSTRUCTION_QUALITY": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "DRAINAGE_AND_FLOODING": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "ELECTRICITY_AND_UTILITIES": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 68
+        },
+        "ENVIRONMENTAL_POLLUTION": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "NOISE_AND_DUST_POLLUTION": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "OTHER_UNCLASSIFIED": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 1125
+        },
+        "PUBLIC_HEALTH_AND_SAFETY": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "REHABILITATION_AND_RESETTLEMENT": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 0
+        },
+        "ROADS_AND_TRANSPORTATION": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 140
+        },
+        "WATER_SUPPLY": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 92
+        }
+      },
+      "confusion_matrix": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          68,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1125,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          140,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          92
+        ]
+      ],
+      "labels": [
+        "CONSTRUCTION_QUALITY",
+        "DRAINAGE_AND_FLOODING",
+        "ELECTRICITY_AND_UTILITIES",
+        "ENVIRONMENTAL_POLLUTION",
+        "NOISE_AND_DUST_POLLUTION",
+        "OTHER_UNCLASSIFIED",
+        "PUBLIC_HEALTH_AND_SAFETY",
+        "REHABILITATION_AND_RESETTLEMENT",
+        "ROADS_AND_TRANSPORTATION",
+        "WATER_SUPPLY"
+      ]
+    }
+  },
+  "test_by_language": {
+    "en": {
+      "status": "EVALUATED",
+      "support": 1614,
+      "macro_f1": 1.0,
+      "weighted_f1": 1.0,
+      "micro_f1": 1.0,
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "per_class": {
+        "CONSTRUCTION_QUALITY": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 35
+        },
+        "DRAINAGE_AND_FLOODING": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 12
+        },
+        "ELECTRICITY_AND_UTILITIES": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 86
+        },
+        "ENVIRONMENTAL_POLLUTION": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 19
+        },
+        "NOISE_AND_DUST_POLLUTION": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 11
+        },
+        "OTHER_UNCLASSIFIED": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 1125
+        },
+        "PUBLIC_HEALTH_AND_SAFETY": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 36
+        },
+        "REHABILITATION_AND_RESETTLEMENT": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 10
+        },
+        "ROADS_AND_TRANSPORTATION": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 164
+        },
+        "WATER_SUPPLY": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 116
+        }
+      },
+      "confusion_matrix": [
+        [
+          35,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          12,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          86,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          19,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          11,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1125,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          36,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          164,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          116
+        ]
+      ],
+      "labels": [
+        "CONSTRUCTION_QUALITY",
+        "DRAINAGE_AND_FLOODING",
+        "ELECTRICITY_AND_UTILITIES",
+        "ENVIRONMENTAL_POLLUTION",
+        "NOISE_AND_DUST_POLLUTION",
+        "OTHER_UNCLASSIFIED",
+        "PUBLIC_HEALTH_AND_SAFETY",
+        "REHABILITATION_AND_RESETTLEMENT",
+        "ROADS_AND_TRANSPORTATION",
+        "WATER_SUPPLY"
+      ]
+    }
+  }
+}
